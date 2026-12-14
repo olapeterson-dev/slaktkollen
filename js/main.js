@@ -35,6 +35,7 @@ class App {
     this.empty = document.querySelector('#empty');
     this.searchInput = document.querySelector('#q');
     this.searchHits = document.querySelector('#hits');
+    this.fileInput = document.querySelector('#openfile');
     this.actions = this.createActions();
   }
 
@@ -47,6 +48,7 @@ class App {
     this.searchInput.addEventListener('keydown', e => {
       if (e.key === 'Enter') this.searchHits.querySelector('button')?.click();
     });
+    this.fileInput.addEventListener('change', () => this.openFile());
     this.render();
     this.storage.connect();
   }
@@ -133,6 +135,7 @@ class App {
       // sidhuvudet och trädet
       new: () => dialogs.openPerson(),
       sample: () => this.addSampleFamily(),
+      openfile: () => this.fileInput.click(),   // visar datorns ruta för att välja fil
       kin: () => dialogs.openKinship(),
       exp: () => dialogs.openExport(),
       imp: () => dialogs.openImport(),
@@ -237,6 +240,15 @@ class App {
   async importItems(items) {
     this.fitted = false;
     await this.storage.saveAll(items);
+  }
+
+  /** Öppnar filen som valdes med "Öppna sparad fil" på den tomma sidan. */
+  async openFile() {
+    const file = this.fileInput.files[0];
+    if (!file) return;
+    const text = await file.text();
+    this.fileInput.value = '';   // så att samma fil går att välja igen
+    await this.dialogs.importText(text);
   }
 
   addSampleFamily() {

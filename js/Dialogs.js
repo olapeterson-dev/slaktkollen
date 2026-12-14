@@ -240,6 +240,11 @@ export class Dialogs {
       toast('Välj en fil eller klistra in text');
       return;
     }
+    await this.importText(text);
+  }
+
+  /** Lägger till personerna i en GEDCOM-fil eller säkerhetskopia i trädet. */
+  async importText(text) {
     let items;
     try {
       const isJSON = /^\s*[{[]/.test(text);
