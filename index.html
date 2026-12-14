@@ -47,6 +47,7 @@ import{esc,uid,gen}from'./js/utils.js';
 import{FamilyTree,born,years}from'./js/FamilyTree.js';
 import{Kinship}from'./js/Kinship.js';
 import{Layout,CARD_WIDTH as CW,CARD_HEIGHT as CH,COUPLE_GAP as CG,MARGIN_X as MX,MARGIN_Y as MY}from'./js/Layout.js';
+import{toGedcom,fromGedcom,toJSON,fromJSON}from'./js/Gedcom.js';
 
 const $=s=>document.querySelector(s);
 
@@ -316,67 +317,12 @@ function showKin(){const a=dlg.querySelector('#ka').value,b=dlg.querySelector('#
     :`<b>Ingen koppling hittad</b><small>${esc(name(a))} och ${esc(name(b))} hänger inte ihop via föräldrar, barn eller partner i trädet ännu.</small>`}
 
 /* ---------- export / import ---------- */
-const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-function toGedDate(s){s=String(s||'').trim();let m;
-  if(m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/))return`${+m[3]} ${MON[m[2]-1]} ${m[1]}`;
-  if(m=s.match(/^(\d{4})-(\d{2})$/))return`${MON[m[2]-1]} ${m[1]}`;
-  return s.replace(/^ca\.?\s*/i,'ABT ').replace(/^före\s*/i,'BEF ').replace(/^efter\s*/i,'AFT ')}
-function fromGedDate(s){s=String(s||'').trim().toUpperCase();let m;
-  if(m=s.match(/^(\d{1,2}) ([A-Z]{3}) (\d{4})$/)){const i=MON.indexOf(m[2]);if(i>=0)return`${m[3]}-${String(i+1).padStart(2,'0')}-${m[1].padStart(2,'0')}`}
-  if(m=s.match(/^([A-Z]{3}) (\d{4})$/)){const i=MON.indexOf(m[1]);if(i>=0)return`${m[2]}-${String(i+1).padStart(2,'0')}`}
-  return s.replace(/^(ABT|ABOUT|EST|CAL)\s+/,'ca ').replace(/^BEF\s+/,'före ').replace(/^AFT\s+/,'efter ')}
-function toGed(){
-  tree.reindex();const ids=Object.keys(tree.persons),xi={};ids.forEach((id,i)=>xi[id]='@I'+(i+1)+'@');
-  const fams=new Map(),key=a=>a.slice().sort().join('|');
-  for(const r of Object.values(tree.rels))if(r.type==='partner'&&P(r.a)&&P(r.b))fams.set(key([r.a,r.b]),{ps:[r.a,r.b],kids:[],r});
-  for(const id of ids){const ps=parents(id).map(x=>x.id).slice(0,2);if(!ps.length)continue;const k=key(ps);if(!fams.has(k))fams.set(k,{ps,kids:[]});fams.get(k).kids.push(id)}
-  const famc={},famsOf={};let n=0;for(const f of fams.values()){f.x='@F'+(++n)+'@';f.ps.forEach(p=>(famsOf[p]||(famsOf[p]=[])).push(f.x));f.kids.forEach(c=>(famc[c]||(famc[c]=[])).push(f))}
-  const L=['0 HEAD','1 SOUR Slaktkollen','1 GEDC','2 VERS 5.5.1','2 FORM LINEAGE-LINKED','1 CHAR UTF-8'];
-  for(const id of ids){const p=P(id);L.push(`0 ${xi[id]} INDI`,`1 NAME ${p.first||''} /${p.last||''}/`);if(p.first)L.push('2 GIVN '+p.first);if(p.last)L.push('2 SURN '+p.last);if(p.call)L.push('2 NICK '+p.call);
-    if(born(p))L.push(`1 NAME ${p.first||''} /${born(p)}/`,'2 TYPE birth','2 SURN '+born(p));
-    L.push('1 SEX '+(p.sex==='m'?'M':p.sex==='f'?'F':'U'));
-    if(p.birth||p.birthPlace){L.push('1 BIRT');if(p.birth)L.push('2 DATE '+toGedDate(p.birth));if(p.birthPlace)L.push('2 PLAC '+p.birthPlace)}
-    if(p.death||p.deathPlace){L.push('1 DEAT');if(p.death)L.push('2 DATE '+toGedDate(p.death));if(p.deathPlace)L.push('2 PLAC '+p.deathPlace)}
-    if(p.notes)p.notes.split(/\n/).forEach((t,i)=>L.push((i?'2 CONT ':'1 NOTE ')+t));
-    for(const f of famc[id]||[]){L.push('1 FAMC '+f.x);const lab=parents(id).find(x=>f.ps.includes(x.id))?.r.label;const pe={adoptiv:'adopted',foster:'foster',biologisk:'birth'}[lab];if(pe)L.push('2 PEDI '+pe)}
-    for(const x of famsOf[id]||[])L.push('1 FAMS '+x)}
-  for(const f of fams.values()){L.push(`0 ${f.x} FAM`);const[a,b]=f.ps;
-    const h=sx(a)==='f'||sx(b)==='m'?[b,a]:[a,b];if(h[0])L.push('1 HUSB '+xi[h[0]]);if(h[1])L.push('1 WIFE '+xi[h[1]]);
-    if(f.r&&(f.r.label==='gift'||f.r.label==='skild'))L.push('1 MARR');if(f.r&&f.r.label==='skild')L.push('1 DIV');
-    f.kids.forEach(c=>L.push('1 CHIL '+xi[c]))}
-  L.push('0 TRLR');return L.join('\n');
-}
-function fromGed(txt){
-  const recs={};let cur=null,l1=null;
-  for(const line of txt.split(/\r?\n/)){const m=line.match(/^\s*(\d+)\s+(?:(@[^@]+@)\s+)?(\S+)(?:\s(.*))?$/);if(!m)continue;const lv=+m[1],tag=m[3],val=(m[4]||'').trim();
-    if(lv===0){cur=m[2]?{x:m[2],tag,items:[]}:null;if(cur)recs[m[2]]=cur;l1=null}
-    else if(lv===1&&cur){l1={tag,val,sub:{}};cur.items.push(l1)}
-    else if(lv===2&&l1&&!(tag in l1.sub))l1.sub[tag]=val}
-  const map={},items=[],now=Date.now();let i=0;
-  for(const r of Object.values(recs))if(r.tag==='INDI'){
-    const g=t=>r.items.find(x=>x.tag===t),names=r.items.filter(x=>x.tag==='NAME'),nm=names.find(x=>(x.sub.TYPE||'').toLowerCase()!=='birth')||names[0],bn=names.find(x=>x!==nm);const v=nm?.val||'';
-    const p={id:uid(),first:(nm?.sub.GIVN||v.replace(/\/.*\//,'')).trim(),last:(nm?.sub.SURN||(v.match(/\/(.*)\//)||[])[1]||'').trim(),
-      call:nm?.sub.NICK||'',birthName:bn?(bn.sub.SURN||(bn.val.match(/\/(.*)\//)||[])[1]||'').trim():'',sex:{M:'m',F:'f'}[g('SEX')?.val]||'',birth:fromGedDate(g('BIRT')?.sub.DATE),birthPlace:g('BIRT')?.sub.PLAC||'',
-      death:fromGedDate(g('DEAT')?.sub.DATE),deathPlace:g('DEAT')?.sub.PLAC||'',notes:g('NOTE')?.val||'',created:now+i++};
-    map[r.x]=p.id;items.push(['persons',p])}
-  const seen=new Set();
-  for(const r of Object.values(recs))if(r.tag==='FAM'){
-    const ps=r.items.filter(x=>x.tag==='HUSB'||x.tag==='WIFE').map(x=>map[x.val]).filter(Boolean);
-    const has=t=>r.items.some(x=>x.tag===t);
-    if(ps.length===2)items.push(['rels',{id:uid(),type:'partner',a:ps[0],b:ps[1],label:has('DIV')?'skild':has('MARR')?'gift':'partner'}]);
-    for(const c of r.items.filter(x=>x.tag==='CHIL'))for(const p of ps){const k=p+'>'+map[c.val];if(map[c.val]&&!seen.has(k)){seen.add(k);items.push(['rels',{id:uid(),type:'parent',a:p,b:map[c.val],label:''}])}}}
-  return items;
-}
-function fromJSON(txt){const j=JSON.parse(txt),idm={},items=[];
-  for(const p of Object.values(j.persons||{})){const id=uid();idm[p.id]=id;items.push(['persons',{...p,id}])}
-  for(const r of Object.values(j.rels||{}))if(idm[r.a]&&idm[r.b])items.push(['rels',{...r,id:uid(),a:idm[r.a],b:idm[r.b]}]);
-  return items}
 let expKind='ged';
 function openExp(){if(!Object.keys(tree.persons).length){toast('Trädet är tomt');return}
   modal(`<h2>Exportera trädet</h2><div class="tabs"><button data-ek="ged"${expKind==='ged'?' class="on"':''}>GEDCOM</button><button data-ek="json"${expKind==='json'?' class="on"':''}>Säkerhetskopia (JSON)</button></div>
   <p class="hint" id="ehint"></p><textarea id="etxt" readonly></textarea>
   <div class="foot"><button class="btn ghost" data-act="close">Stäng</button><button class="btn pri" data-act="copy">Kopiera</button></div>`);fillExp()}
-function fillExp(){dlg.querySelector('#etxt').value=expKind==='ged'?toGed():JSON.stringify({persons:tree.persons,rels:tree.rels},null,1);
+function fillExp(){dlg.querySelector('#etxt').value=expKind==='ged'?toGedcom(tree):toJSON(tree);
   dlg.querySelector('#ehint').textContent=expKind==='ged'?'GEDCOM är standardformatet för släktforskning. Kopiera texten, spara den som en fil som slutar på .ged och importera den i t.ex. MyHeritage, Geni eller Ancestry.':'Spara texten som en .json-fil. Den kan läsas in här igen med alla kopplingar och namn kvar.'}
 function openImp(){modal(`<h2>Importera</h2><p class="hint" style="margin-top:0">Välj en GEDCOM-fil (.ged) från en annan tjänst eller en säkerhetskopia (.json). Personerna läggs till i trädet du redan har.</p>
   <label style="margin-top:12px">Fil<input type="file" id="ifile" accept=".ged,.json,.txt"></label>
@@ -385,7 +331,7 @@ function openImp(){modal(`<h2>Importera</h2><p class="hint" style="margin-top:0"
 async function doImport(){
   let txt=dlg.querySelector('#itxt').value.trim();const f=dlg.querySelector('#ifile').files[0];
   if(f)txt=await f.text();if(!txt){toast('Välj en fil eller klistra in text');return}
-  let items;try{items=/^\s*[{[]/.test(txt)?fromJSON(txt):fromGed(txt)}catch(e){toast('Kunde inte läsa filen');return}
+  let items;try{items=/^\s*[{[]/.test(txt)?fromJSON(txt):fromGedcom(txt)}catch(e){toast('Kunde inte läsa filen');return}
   const n=items.filter(x=>x[0]==='persons').length;if(!n){toast('Hittade inga personer i filen');return}
   close();fitted=false;await bulk(items);toast(n+' personer importerade');
 }
