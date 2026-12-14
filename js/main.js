@@ -155,6 +155,7 @@ class App {
       savelab: ({ id }) => dialogs.saveLabel(id),
       swap: () => dialogs.swapKinship(),
       copy: () => dialogs.copyExport(),
+      saveexp: () => dialogs.saveExport(),
       doimp: () => dialogs.runImport(),
       wipe: () => dialogs.confirm('Rensa hela trädet?', 'Alla personer och kopplingar raderas. Exportera en säkerhetskopia först om du vill ha kvar något.', 'dowipe', '', 'Radera allt'),
 

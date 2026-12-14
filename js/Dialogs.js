@@ -8,21 +8,29 @@ import { years } from './FamilyTree.js';
 import { toGedcom, fromGedcom, toJSON, fromJSON } from './Gedcom.js';
 import { SAVE_HINTS } from './Panel.js';
 import { labelFields, personFields, readLabel, readPerson, toggleOwnLabel } from './forms.js';
+import { createTreeImage } from './TreeImage.js';
+import { saveFile } from './saveFile.js';
 import { toast } from './toast.js';
 
 const CANCEL = '<button class="btn ghost" data-act="close">Avbryt</button>';
+const EXPORT_HINTS = {
+  ged: 'GEDCOM är standardformatet för släktforskning. Spara filen och importera den i t.ex. MyHeritage, Geni eller Ancestry.',
+  json: 'Spara filen på datorn. Den kan läsas in här igen med alla kopplingar och namn kvar.',
+  png: 'Hela trädet som en bild. Zooma in i bilden för att läsa namnen i ett stort träd.',
+};
 const REL_NAMES = { parent: 'förälder', child: 'barn', partner: 'partner', sibling: 'syskon' };
 
 export class Dialogs {
   /**
    * @param app det dialogerna behöver från appen: selected (vald person), render(), select(id),
-   *            importItems(poster) och storage
+   *            importItems(poster), storage och renderer
    */
   constructor(tree, kinship, app) {
     this.tree = tree;
     this.kinship = kinship;
     this.app = app;
-    this.exportKind = 'ged';   // 'ged' eller 'json', det som valdes senast
+    this.exportKind = 'ged';   // 'ged', 'json' eller 'png', det som valdes senast
+    this.exportContent = '';   // texten eller bilden som sparas
     this.overlay = document.querySelector('#ov');
     this.element = document.querySelector('#dlg');
     this.element.addEventListener('change', e => {
@@ -154,9 +162,9 @@ export class Dialogs {
       return;
     }
     const tab = (kind, text) => `<button data-ek="${kind}"${this.exportKind === kind ? ' class="on"' : ''}>${text}</button>`;
-    this.open(`<h2>Exportera trädet</h2><div class="tabs">${tab('ged', 'GEDCOM')}${tab('json', 'Säkerhetskopia (JSON)')}</div>
-      <p class="hint" id="ehint"></p><textarea id="etxt" readonly></textarea>
-      <div class="foot"><button class="btn ghost" data-act="close">Stäng</button><button class="btn pri" data-act="copy">Kopiera</button></div>`);
+    this.open(`<h2>Exportera trädet</h2><div class="tabs">${tab('ged', 'GEDCOM')}${tab('json', 'Säkerhetskopia (JSON)')}${tab('png', 'Bild')}</div>
+      <p class="hint" id="ehint"></p><textarea id="etxt" readonly></textarea><img id="eimg" alt="Förhandsvisning av hela trädet" hidden>
+      <div class="foot"><button class="btn ghost" data-act="close">Stäng</button><button class="btn" id="ecopy" data-act="copy">Kopiera text</button><button class="btn pri" id="esave" data-act="saveexp">Spara som fil</button></div>`);
     this.showExport();
   }
 
@@ -166,12 +174,45 @@ export class Dialogs {
     this.showExport();
   }
 
+  /** Visar det som ska sparas: text, eller en förhandsvisning av bilden. */
   showExport() {
-    const isGedcom = this.exportKind === 'ged';
-    this.find('#etxt').value = isGedcom ? toGedcom(this.tree) : toJSON(this.tree);
-    this.find('#ehint').textContent = isGedcom
-      ? 'GEDCOM är standardformatet för släktforskning. Kopiera texten, spara den som en fil som slutar på .ged och importera den i t.ex. MyHeritage, Geni eller Ancestry.'
-      : 'Spara texten som en .json-fil. Den kan läsas in här igen med alla kopplingar och namn kvar.';
+    const isImage = this.exportKind === 'png';
+    this.find('#ehint').textContent = EXPORT_HINTS[this.exportKind];
+    this.find('#etxt').hidden = isImage;
+    this.find('#ecopy').hidden = isImage;
+    this.find('#eimg').hidden = true;
+    this.find('#esave').disabled = isImage;   // tills bilden är klar
+    if (isImage) {
+      this.showImage();
+      return;
+    }
+    this.exportContent = this.exportKind === 'ged' ? toGedcom(this.tree) : toJSON(this.tree);
+    this.find('#etxt').value = this.exportContent;
+  }
+
+  async showImage() {
+    const preview = this.find('#eimg');
+    let image;
+    try {
+      image = await createTreeImage(this.app.renderer);
+    } catch {
+      if (preview.isConnected) toast('Kunde inte skapa bilden');
+      return;
+    }
+    // Dialogen kan ha stängts eller bytt flik medan bilden skapades.
+    if (!preview.isConnected || this.exportKind !== 'png') return;
+    this.exportContent = image;
+    const url = URL.createObjectURL(image);
+    preview.onload = preview.onerror = () => URL.revokeObjectURL(url);
+    preview.src = url;
+    preview.hidden = false;
+    this.find('#esave').disabled = false;
+  }
+
+  async saveExport() {
+    const result = await saveFile(this.exportContent, this.exportKind);
+    if (result === 'saved') toast('Filen är sparad');
+    if (result === 'downloaded') toast('Filen hamnar bland dina hämtade filer');
   }
 
   copyExport() {

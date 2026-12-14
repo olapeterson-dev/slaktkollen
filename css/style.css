@@ -832,3 +832,19 @@ button.chip:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* Export: förhandsvisning av trädet som bild */
+#eimg {
+  display: block;
+  width: 100%;
+  max-height: 45vh;
+  margin-top: 12px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.btn:disabled {
+  opacity: .5;
+  cursor: default;
+}

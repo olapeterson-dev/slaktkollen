@@ -1,0 +1,129 @@
+// Gör en bild (PNG) av hela trädet, oavsett vad som syns på skärmen.
+// Bilden ritas på en canvas med samma placering och linjer som på sidan, och alltid i ljusa färger.
+
+import { CARD_WIDTH, CARD_HEIGHT, MARGIN_X, MARGIN_Y } from './Layout.js';
+
+const PADDING = 60;                // tom kant runt trädet
+const BEST_SCALE = 2;              // dubbel storlek, så att texten är skarp när man zoomar in
+const MAX_SIDE = 16000;            // webbläsare klarar inte hur stora bilder som helst
+const MAX_PIXELS = 100_000_000;
+const FONT = 'Figtree, system-ui, sans-serif';
+
+// Utseendet ska stämma med .card och #inner i css/style.css.
+const LINE_COLOR = '#3f5148', PARTNER_COLOR = '#b8432a';
+const DASHES = { dash: [6, 5], dot: [2, 4] };
+
+/** Hur mycket bilden kan förstoras utan att bli för stor. Stora träd förminskas i stället. */
+export function imageScale(width, height) {
+  return Math.min(BEST_SCALE, MAX_SIDE / width, MAX_SIDE / height, Math.sqrt(MAX_PIXELS / (width * height)));
+}
+
+/** Skapar bilden som en Blob. Kastar ett fel om webbläsaren inte klarar det. */
+export async function createTreeImage(renderer) {
+  // Canvas väntar inte på typsnitt, så se till att de är laddade först.
+  await Promise.all(['700 15px', '600 13px', '400 13px'].map(font => document.fonts.load(`${font} Figtree`))).catch(() => {});
+
+  const { dims, layout } = renderer;
+  const width = dims.cw + 2 * PADDING, height = dims.ch + 2 * PADDING;
+  // Mobiler klarar mindre bilder än datorer. Prova med mindre tills det går.
+  for (let scale = imageScale(width, height), tries = 0; tries < 4; scale /= 2, tries++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+    const colors = readColors();
+    ctx.scale(scale, scale);
+    ctx.fillStyle = colors.background;
+    ctx.fillRect(0, 0, width, height);
+    ctx.translate(PADDING - MARGIN_X, PADDING - MARGIN_Y);
+
+    const drawing = renderer.createDrawing(null);
+    drawing.lines.forEach(line => drawLine(ctx, line));
+    drawing.texts.forEach(text => drawLabel(ctx, text, colors));
+    for (const id in layout.pos) drawCard(ctx, renderer.cardContent(id), layout.pos[id], colors);
+
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (blob) return blob;
+  }
+  throw new Error('Bilden blev för stor');
+}
+
+/** Läser färgerna från css/style.css, i den ljusa varianten. */
+function readColors() {
+  const probe = document.createElement('span');
+  probe.style.colorScheme = 'light';
+  document.body.append(probe);
+  const read = variable => {
+    probe.style.color = `var(${variable})`;
+    return getComputedStyle(probe).color;
+  };
+  const colors = {
+    background: read('--cv'), card: read('--card'), border: read('--line'), text: read('--ink'), muted: read('--mut'),
+    accent: read('--acc'), m: read('--m'), f: read('--f'), other: read('--x'),
+  };
+  probe.remove();
+  return colors;
+}
+
+function drawLine(ctx, { path, className }) {
+  const classes = className.split(' '), isPartner = classes.includes('pt');
+  ctx.strokeStyle = isPartner ? PARTNER_COLOR : LINE_COLOR;
+  ctx.lineWidth = isPartner ? 2.6 : 2.4;
+  ctx.lineJoin = 'round';
+  ctx.setLineDash(DASHES[classes.find(c => DASHES[c])] || []);
+  ctx.stroke(new Path2D(path));
+  ctx.setLineDash([]);
+}
+
+/** Text vid en linje, t.ex. "gift", med en kant i bakgrundsfärgen så att den syns ovanpå linjen. */
+function drawLabel(ctx, { x, y, text, anchor, className }, colors) {
+  ctx.font = `600 12px ${FONT}`;
+  ctx.textAlign = anchor === 'middle' ? 'center' : 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.strokeStyle = colors.background;
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = className === 'pt' ? PARTNER_COLOR : colors.muted;
+  ctx.fillText(text, x, y);
+}
+
+function drawCard(ctx, { sexClass, name, birthName, years, relation }, { x, y }, colors) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x + .5, y + .5, CARD_WIDTH - 1, CARD_HEIGHT - 1, 12);
+  ctx.fillStyle = colors.card;
+  ctx.fill();
+  ctx.strokeStyle = colors.border;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.clip();
+  ctx.fillStyle = colors[sexClass] || colors.other;
+  ctx.fillRect(x + 1, y, 5, CARD_HEIGHT);
+
+  // Raderna på kortet, centrerade på höjden. Raden med årtal tar plats även när den är tom.
+  const rows = [{ text: name, font: '700 15px', height: 18, color: colors.text }];
+  if (birthName) rows.push({ text: birthName, font: 'italic 400 12px', height: 14, color: colors.muted });
+  rows.push({ text: years, font: '400 13px', height: 20, color: colors.muted });
+  if (relation) rows.push({ text: relation, font: '600 13px', height: 20, color: colors.accent });
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  let top = y + (CARD_HEIGHT - rows.reduce((sum, row) => sum + row.height, 0)) / 2;
+  for (const { text, font, height, color } of rows) {
+    ctx.font = `${font} ${FONT}`;
+    ctx.fillStyle = color;
+    ctx.fillText(shorten(ctx, text, CARD_WIDTH - 30), x + 17, top + height / 2);
+    top += height;
+  }
+  ctx.restore();
+}
+
+/** Kortar av text som inte får plats, med … på slutet. */
+function shorten(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let length = text.length;
+  while (length > 0 && ctx.measureText(text.slice(0, length) + '…').width > maxWidth) length--;
+  return text.slice(0, length) + '…';
+}

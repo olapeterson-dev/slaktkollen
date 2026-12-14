@@ -13,7 +13,7 @@ const middleX = box => box.x + CARD_WIDTH / 2;
 const isBiological = rel => !rel.label || rel.label === 'biologisk';
 
 /**
- * Samlar linjer och texter till en SVG-bild. När en person är vald markeras det som rör
+ * Samlar linjer och texter, som sedan blir SVG på sidan eller en bild (se TreeImage.js). När en person är vald markeras det som rör
  * personen (hi) och resten tonas ner (lo). Markerade linjer ritas sist, så att de hamnar överst.
  */
 class Drawing {
@@ -32,13 +32,15 @@ class Drawing {
   }
   /** path är SVG-kommandon: M = flytta till, H = vågrätt till, V = lodrätt till, L = rakt till. */
   line(path, className, ids) {
-    (this.touches(ids) ? this.highlighted : this.lines).push(`<path d="${path}" class="${className}${this.emphasis(ids)}"/>`);
+    (this.touches(ids) ? this.highlighted : this.lines).push({ path, className: className + this.emphasis(ids) });
   }
   text(x, y, text, anchor, className, ids) {
-    this.texts.push(`<text x="${x}" y="${y}" text-anchor="${anchor}" class="${className}${this.emphasis(ids)}">${esc(text)}</text>`);
+    this.texts.push({ x, y, text, anchor, className: className + this.emphasis(ids) });
   }
-  toString() {
-    return [...this.lines, ...this.highlighted, ...this.texts].join('');
+  toSvg() {
+    const lines = [...this.lines, ...this.highlighted].map(l => `<path d="${l.path}" class="${l.className}"/>`);
+    const texts = this.texts.map(t => `<text x="${t.x}" y="${t.y}" text-anchor="${t.anchor}" class="${t.className}">${esc(t.text)}</text>`);
+    return [...lines, ...texts].join('');
   }
 }
 
@@ -78,22 +80,35 @@ export class Renderer {
     this.svg.setAttribute('width', W);
     this.svg.setAttribute('height', H);
 
-    const drawing = new Drawing(this.selected);
-    this.drawParentLines(drawing);
-    this.drawPartnerLines(drawing);
-    this.drawSiblingLines(drawing);
-    this.svg.innerHTML = drawing.toString();
+    this.svg.innerHTML = this.createDrawing(this.selected).toSvg();
     this.cards.innerHTML = Object.keys(this.layout.pos).map(id => this.cardHtml(id)).join('');
   }
 
+  /** Alla linjer och texter i trädet. */
+  createDrawing(selected) {
+    const drawing = new Drawing(selected);
+    this.drawParentLines(drawing);
+    this.drawPartnerLines(drawing);
+    this.drawSiblingLines(drawing);
+    return drawing;
+  }
+
+  /** Det som står på en persons kort. Tom text betyder att raden saknas. */
+  cardContent(id) {
+    const p = this.tree.person(id), home = this.tree.home();
+    return {
+      sexClass: p.sex === 'm' || p.sex === 'f' ? p.sex : '',
+      name: this.tree.name(id),
+      birthName: born(p) ? 'f. ' + born(p) : '',
+      years: years(p),
+      relation: home === id ? 'Jag' : (home && this.kinship.kinship(home, id)?.term) || '',
+    };
+  }
+
   cardHtml(id) {
-    const p = this.tree.person(id), { x, y } = this.layout.pos[id], home = this.tree.home();
-    const sexClass = p.sex === 'm' ? 'm' : p.sex === 'f' ? 'f' : '';
-    const birthName = born(p) ? `<small>f. ${esc(born(p))}</small>` : '';
-    const relation = home && home !== id ? this.kinship.kinship(home, id) : null;
-    const relationText = home === id ? '<em>Jag</em>' : relation ? `<em>${esc(relation.term)}</em>` : '';
+    const { x, y } = this.layout.pos[id], { sexClass, name, birthName, years, relation } = this.cardContent(id);
     return `<button class="card ${sexClass}${id === this.selected ? ' sel' : ''}" data-go="${esc(id)}" style="left:${x}px;top:${y}px">
-      <b>${esc(this.tree.name(id))}</b>${birthName}<span>${esc(years(p) || NBSP)}</span>${relationText}</button>`;
+      <b>${esc(name)}</b>${birthName ? `<small>${esc(birthName)}</small>` : ''}<span>${esc(years || NBSP)}</span>${relation ? `<em>${esc(relation)}</em>` : ''}</button>`;
   }
 
   /* ---------- linjer ---------- */
