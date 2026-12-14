@@ -24,7 +24,8 @@ const REL_NAMES = { parent: 'förälder', child: 'barn', partner: 'partner', sib
 export class Dialogs {
   /**
    * @param app det dialogerna behöver från appen: selected (vald person), render(), select(id),
-   *            importItems(poster), backupSaved(), storage och renderer
+   *            importItems(poster), backupSaved(), storage, renderer och
+   *            treeName (namnet på trädet, tomt om det bara finns ett)
    */
   constructor(tree, kinship, app) {
     this.tree = tree;
@@ -258,7 +259,7 @@ export class Dialogs {
   }
 
   async saveExport() {
-    const result = await saveFile(this.exportContent, this.exportKind);
+    const result = await saveFile(this.exportContent, this.exportKind, this.app.treeName);
     if (result === 'cancelled') return;
     if (this.exportKind !== 'png') this.app.backupSaved();
     if (result === 'saved') toast('Filen är sparad');
@@ -276,7 +277,7 @@ export class Dialogs {
   /* ---------- import ---------- */
 
   openImport() {
-    this.open(`<h2>Importera</h2><p class="hint" style="margin-top:0">Välj en GEDCOM-fil (.ged) från en annan tjänst eller en säkerhetskopia (.json). Personerna läggs till i trädet du redan har.</p>
+    this.open(`<h2>Importera</h2><p class="hint" style="margin-top:0">Välj en GEDCOM-fil (.ged) från en annan tjänst eller en säkerhetskopia (.json). Personerna läggs till i trädet som är öppet. Skapa först ett nytt under Mina träd om du vill ha dem för sig.</p>
       <label style="margin-top:12px">Fil<input type="file" id="ifile" accept=".ged,.json,.txt"></label>
       <label style="margin-top:12px">…eller klistra in texten<textarea id="itxt" placeholder="0 HEAD …"></textarea></label>
       <div class="foot"><button class="btn ghost" data-act="wipe" style="margin-right:auto;color:var(--acc)">Rensa hela trädet</button>${CANCEL}<button class="btn pri" data-act="doimp">Importera</button></div>`);

@@ -10,6 +10,8 @@ import { Panel } from './Panel.js';
 import { Dialogs } from './Dialogs.js';
 import { AddDialog } from './AddDialog.js';
 import { BackupReminder } from './BackupReminder.js';
+import { TreeArchive } from './TreeArchive.js';
+import { TreesDialog } from './TreesDialog.js';
 import { createSampleFamily } from './sampleFamily.js';
 import { toast } from './toast.js';
 
@@ -21,8 +23,9 @@ class App {
   constructor() {
     this.selected = null;   // id för den valda personen
     this.fitted = false;    // sant när trädet har zoomats så att allt syns
-    this.undoState = null;  // trädet före den senaste borttagningen
-    this.backup = new BackupReminder();
+    this.undoAction = null; // lägger tillbaka det som togs bort senast
+    this.archive = new TreeArchive();
+    this.backup = new BackupReminder(this.archive.reminderKeyOf(this.archive.active));
 
     this.tree = new FamilyTree({
       onSave: (collection, id, record) => {
@@ -31,17 +34,23 @@ class App {
       },
       onWarning: toast,
     });
-    this.storage = new Storage(this.tree, { onChange: () => this.render(), onMessage: toast });
+    this.storage = new Storage(this.tree, {
+      onChange: () => this.render(),
+      onMessage: toast,
+      getKey: () => this.archive.keyOf(this.archive.active),
+    });
     this.kinship = new Kinship(this.tree);
     this.layout = new Layout(this.tree);
     this.renderer = new Renderer(this.tree, this.kinship, this.layout);
     this.panel = new Panel(this.tree, this.kinship);
     this.dialogs = new Dialogs(this.tree, this.kinship, this);
     this.addDialog = new AddDialog(this.tree, this.kinship, this.dialogs, this);
+    this.treesDialog = new TreesDialog(this.archive, this.dialogs, this);
 
     this.stats = document.querySelector('#stats');
     this.empty = document.querySelector('#empty');
     this.notice = document.querySelector('#notice');
+    this.treesButton = document.querySelector('header [data-act=trees]');
     this.searchInput = document.querySelector('#q');
     this.searchHits = document.querySelector('#hits');
     this.fileInput = document.querySelector('#openfile');
@@ -59,10 +68,12 @@ class App {
     });
     this.fileInput.addEventListener('change', () => this.openFile());
     this.render();
-    this.storage.connect().then(() => {
-      // Träd från innan påminnelsen fanns: börja räkna nu.
-      if (!this.backup.isKnown && Object.keys(this.tree.persons).length) this.backup.treeChanged();
-    });
+    this.storage.connect().then(() => this.startReminder());
+  }
+
+  /** Träd som aldrig har haft någon påminnelse om säkerhetskopia: börja räkna nu. */
+  startReminder() {
+    if (!this.backup.isKnown && Object.keys(this.tree.persons).length) this.backup.treeChanged();
   }
 
   /* ---------- visa ---------- */
@@ -74,7 +85,8 @@ class App {
     this.panel.render(this.selected, this.storage.mode);
 
     const count = Object.keys(this.tree.persons).length, loading = this.storage.mode === 'loading';
-    this.stats.textContent = loading ? 'Laddar…' : this.statsText(count, this.renderer.dims.gens);
+    this.stats.textContent = loading ? 'Laddar…' : [this.treeName, this.statsText(count, this.renderer.dims.gens)].filter(Boolean).join(' · ');
+    this.treesButton.hidden = this.storage.mode === 'db';   // databasen på claude.ai har bara ett träd
     this.empty.hidden = count > 0 || loading;
     this.renderNotice(count);
 
@@ -97,6 +109,11 @@ class App {
     }
     this.notice.hidden = !html;
     if (this.noticeHtml !== html) this.notice.innerHTML = this.noticeHtml = html;
+  }
+
+  /** Namnet på trädet som är öppet. Tomt om det bara finns ett, då behövs inget namn. */
+  get treeName() {
+    return this.storage.mode === 'local' && this.archive.trees.length > 1 ? this.archive.activeName : '';
   }
 
   statsText(count, generations) {
@@ -163,6 +180,7 @@ class App {
       new: () => dialogs.openPerson(),
       sample: () => this.addSampleFamily(),
       openfile: () => this.fileInput.click(),   // visar datorns ruta för att välja fil
+      trees: () => this.treesDialog.open(),
       kin: () => dialogs.openKinship(),
       exp: () => dialogs.openExport(),
       imp: () => dialogs.openImport(),
@@ -188,6 +206,12 @@ class App {
         this.backup.snooze();
         this.render();
       },
+
+      // mina träd
+      newtree: () => this.createTree(this.treesDialog.newName),
+      opentree: ({ id }) => this.openTree(id),
+      deltree: ({ id }) => dialogs.confirm('Ta bort trädet?', `${this.archive.find(id).name} och alla personer i det tas bort. Dina andra träd påverkas inte.`, 'deltreeyes', id, 'Ta bort'),
+      deltreeyes: ({ id }) => this.removeTree(id),
 
       // dialogerna
       close: () => dialogs.close(),
@@ -250,23 +274,79 @@ class App {
 
   /** Tar bort något genom att köra change, och visar ett meddelande där man kan ångra. */
   remove(message, change) {
-    this.undoState = { before: this.tree.snapshot(), selected: this.selected };
+    const before = this.tree.snapshot(), { selected } = this;
     this.dialogs.close();
     change();
     this.render();
+    this.offerUndo(message, () => {
+      const items = this.tree.restore(before);
+      this.backup.treeChanged();
+      this.selected = selected;
+      this.storage.saveAll(items);
+    });
+  }
+
+  /** Visar ett meddelande med knappen Ångra. action är det som händer om man klickar på den. */
+  offerUndo(message, action) {
+    this.undoAction = action;
     toast(message, UNDO_TIME, { text: 'Ångra', act: 'undo' });
   }
 
   /** Lägger tillbaka det som togs bort senast. */
   undo() {
-    if (!this.undoState) return;
-    const { before, selected } = this.undoState;
-    this.undoState = null;
-    const items = this.tree.restore(before);
-    this.backup.treeChanged();
-    this.selected = selected;
-    this.storage.saveAll(items);
+    const action = this.undoAction;
+    if (!action) return;
+    this.undoAction = null;
     toast('Ångrat');
+    action();
+  }
+
+  /* ---------- flera träd ---------- */
+
+  /** Byter till ett annat träd. */
+  openTree(id) {
+    if (this.hasUnsavedChanges()) return;
+    this.showTree(id);
+    toast('Nu är ' + this.archive.activeName + ' öppet');
+  }
+
+  createTree(name) {
+    if (this.hasUnsavedChanges()) return;
+    const id = this.archive.create(name);
+    if (id) this.openTree(id);
+    else toast('Trädet gick inte att skapa – webbläsarens lagring är full eller avstängd');
+  }
+
+  removeTree(id) {
+    if (this.hasUnsavedChanges()) return;
+    const wasOpen = id === this.archive.active, removed = this.archive.remove(id);
+    this.dialogs.close();
+    if (wasOpen) this.showTree(this.archive.trees[0].id);
+    else this.render();
+    this.offerUndo(removed.tree.name + ' är borttaget', () => {
+      this.archive.restore(removed);
+      if (wasOpen) this.showTree(id);
+      else this.render();
+    });
+  }
+
+  /** Om webbläsaren inte kan spara skulle ändringarna försvinna när man byter träd. */
+  hasUnsavedChanges() {
+    if (this.storage.saveFailed) toast('Trädet är inte sparat. Spara en säkerhetskopia först.', 5000);
+    return this.storage.saveFailed;
+  }
+
+  showTree(id) {
+    this.archive.open(id);
+    this.backup = new BackupReminder(this.archive.reminderKeyOf(id));
+    this.undoAction = null;
+    this.selected = null;
+    this.fitted = false;
+    this.searchInput.value = '';
+    this.searchHits.hidden = true;
+    this.dialogs.close();
+    this.storage.openTree();
+    this.startReminder();
   }
 
   /** Anropas när användaren har sparat trädet som en fil. */

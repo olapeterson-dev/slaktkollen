@@ -7,6 +7,10 @@ test('filnamnet innehåller dagens datum', () => {
   assert.equal(fileName('ged', new Date(2026, 0, 5)), 'slaktkollen-2026-01-05.ged');
 });
 
+test('trädets namn kan stå i filnamnet', () => {
+  assert.equal(fileName('json', new Date(2026, 0, 5), ' Mammas släkt/1900! '), 'slaktkollen-mammas-släkt-1900-2026-01-05.json');
+});
+
 test('bilden är i dubbel storlek, men stora träd ryms inom webbläsarens gränser', () => {
   assert.equal(imageScale(1000, 800), 2);
   for (const [width, height] of [[40000, 1500], [1500, 40000], [12000, 12000], [200000, 3000]]) {

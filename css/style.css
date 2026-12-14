@@ -839,6 +839,30 @@ button.chip:hover {
   font-weight: 700;
 }
 
+/* Mina träd */
+.tree {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tree input {
+  flex: 1;
+  font-weight: 600;
+}
+
+.tree small {
+  color: var(--mut);
+  white-space: nowrap;
+}
+
+.newtree {
+  display: flex;
+  gap: 8px;
+}
+
 /* Varningar i dialoger och i panelen */
 .warn {
   margin-top: 14px;

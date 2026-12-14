@@ -12,11 +12,13 @@ export class Storage {
    * @param tree      trädet som ska laddas och sparas
    * @param onChange  anropas när trädet har laddats eller ändrats och behöver ritas om
    * @param onMessage anropas med (text, millisekunder) när användaren ska få ett meddelande
+   * @param getKey    ger nyckeln i localStorage för trädet som är öppet
    */
-  constructor(tree, { onChange, onMessage }) {
+  constructor(tree, { onChange, onMessage, getKey = () => STORAGE_KEY }) {
     this.tree = tree;
     this.onChange = onChange;
     this.onMessage = onMessage;
+    this.getKey = getKey;
     this.mode = 'loading';   // 'loading', 'local' (localStorage) eller 'db' (databasen på claude.ai)
     this.db = null;
     this.pending = {};       // "samling/id" → den senaste sparningen av posten
@@ -62,8 +64,14 @@ export class Storage {
   loadLocal() {
     if (this.mode !== 'loading') return;
     this.mode = 'local';
+    this.openTree();
+  }
+
+  /** Läser in trädet som är öppet från localStorage, i stället för det som visas nu. */
+  openTree() {
+    this.tree.load({});
     let text = null;
-    try { text = localStorage.getItem(STORAGE_KEY); } catch { this.saveFailed = true; /* lagringen är avstängd */ }
+    try { text = localStorage.getItem(this.getKey()); } catch { this.saveFailed = true; /* lagringen är avstängd */ }
     try {
       const data = JSON.parse(text || 'null');
       if (data && data.persons) this.tree.load(data);
@@ -75,7 +83,7 @@ export class Storage {
 
   saveLocal() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.tree.toData()));
+      localStorage.setItem(this.getKey(), JSON.stringify(this.tree.toData()));
       this.saveFailed = false;
     } catch {
       this.saveFailed = true;   // lagringen är full eller avstängd, sidan visar en varning
