@@ -47,15 +47,16 @@ import{esc,uid,gen}from'./js/utils.js';
 import{FamilyTree,born,years}from'./js/FamilyTree.js';
 import{Storage}from'./js/Storage.js';
 import{Kinship}from'./js/Kinship.js';
-import{Layout,CARD_WIDTH as CW,CARD_HEIGHT as CH,COUPLE_GAP as CG,MARGIN_X as MX,MARGIN_Y as MY}from'./js/Layout.js';
+import{Layout}from'./js/Layout.js';
+import{Renderer}from'./js/Renderer.js';
 import{toGedcom,fromGedcom,toJSON,fromJSON}from'./js/Gedcom.js';
 
 const $=s=>document.querySelector(s);
 
-let fitted=false,segDbg=[];let sel=null,zoom=1,pos={};
+let fitted=false,sel=null;
 const tree=new FamilyTree({onSave:(col,id,obj)=>storage.save(col,id,obj),onWarning:t=>toast(t)});
 const storage=new Storage(tree,{onChange:()=>render(),onMessage:(t,ms)=>toast(t,ms)});
-const kin=new Kinship(tree),treeLayout=new Layout(tree);
+const kin=new Kinship(tree),treeLayout=new Layout(tree),renderer=new Renderer(tree,kin,treeLayout);
 // Kortnamn för koden nedan, tills den också har flyttats till egna filer.
 const P=id=>tree.person(id),name=id=>tree.name(id),hay=id=>tree.searchText(id),home=()=>tree.home(),sx=id=>tree.sex(id);
 const parents=id=>tree.parents(id),children=id=>tree.children(id),partners=id=>tree.partners(id),siblings=id=>tree.siblings(id),ancestors=id=>tree.ancestors(id);
@@ -69,73 +70,16 @@ function fullName(id){const p=P(id),fs=(p.first||'').split(/\s+/).filter(Boolean
 function delPerson(id){tree.removePerson(id);if(sel===id)sel=null;render()}
 
 /* ---------- rendering ---------- */
-const cv=$('#cv'),inner=$('#inner');
-let dims={W:0,H:0,gens:0};
-function fitAll(){if(!dims.cw)return;zoom=Math.min(1,Math.max(.35,Math.min((cv.clientWidth-60)/dims.cw,(cv.clientHeight-120)/dims.ch)));drawTree();
-  cv.scrollTo({left:(MX+dims.cw/2)*zoom-cv.clientWidth/2,top:(MY+dims.ch/2)*zoom-(cv.clientHeight+56)/2})}
 function render(){
-  dims=treeLayout.compute();pos=treeLayout.pos;
-  const n=Object.keys(tree.persons).length;
   if(sel&&!P(sel))sel=null;
-  $('#stats').textContent=storage.mode==='loading'?'Laddar…':n?n+(n===1?' person':' personer')+' · '+dims.gens+(dims.gens===1?' generation':' generationer'):'Inga personer än';
+  renderer.update(sel);
+  const n=Object.keys(tree.persons).length,{gens}=renderer.dims;
+  $('#stats').textContent=storage.mode==='loading'?'Laddar…':n?n+(n===1?' person':' personer')+' · '+gens+(gens===1?' generation':' generationer'):'Inga personer än';
   $('#empty').hidden=!!n||storage.mode==='loading';
-  drawTree();renderPanel();
-  if(!fitted&&n&&storage.mode!=='loading'){fitted=true;setTimeout(fitAll,350)}
+  renderPanel();
+  if(!fitted&&n&&storage.mode!=='loading'){fitted=true;setTimeout(()=>renderer.fitAll(),350)}
 }
-function drawTree(){
-  const{W,H}=dims,h=home();
-  $('#stage').style.width=W*zoom+'px';$('#stage').style.height=H*zoom+'px';
-  inner.style.transform=`scale(${zoom})`;inner.style.width=W+'px';inner.style.height=H+'px';
-  const svg=$('#lines');svg.setAttribute('width',W);svg.setAttribute('height',H);
-  let d='',tx='';const pth=(p,c='')=>d+=`<path d="${p}"${c?` class="${c}"`:''}/>`;
-  const txt=(x,y,s,a='middle',c='')=>tx+=`<text x="${x}" y="${y}" text-anchor="${a}"${c?` class="${c}"`:''}>${esc(s)}</text>`;
-  const lo=[],hi=[],T=[];const P2=(p,c,ids)=>((sel&&ids.includes(sel))?hi:lo).push(`<path d="${p}" class="${c}${sel&&!ids.includes(sel)?' lo':''}${sel&&ids.includes(sel)?' hi':''}"/>`);
-  const T2=(x,y,s,a,c,ids)=>T.push(`<text x="${x}" y="${y}" text-anchor="${a}" class="${c||''}${sel&&!ids.includes(sel)?' lo':''}${sel&&ids.includes(sel)?' hi':''}">${esc(s)}</text>`);
-  const bio=r=>!r.label||r.label==='biologisk';
-  const fam=new Map();
-  for(const id in pos){const ps=parents(id).filter(p=>pos[p.id]);if(!ps.length)continue;const k=ps.map(p=>p.id).sort().join('|');
-    if(!fam.has(k))fam.set(k,{ps:ps.map(p=>p.id),kids:[]});fam.get(k).kids.push({id,rels:ps.map(p=>p.r)})}
-  const lane={};segDbg=[];
-  for(const{ps,kids}of fam.values()){
-    const P0=ps.map(i=>pos[i]).sort((a,b)=>a.x-b.x),same=P0.every(p=>p.y===P0[0].y);
-    let sxp=P0.reduce((s,p)=>s+p.x+CW/2,0)/P0.length;const ytop=Math.max(...P0.map(p=>p.y));
-    let couple=ps.length>1&&same;let sxp2=null,sy2=null;
-    if(couple&&P0.length===2&&P0[1].x-P0[0].x>CW+CG+1){couple=false;const u=ps.slice().sort((a,b)=>partners(a).length-partners(b).length)[0];sxp2=pos[u].x+CW/2;sy2=pos[u].y+CH}
-    if(couple&&!ps.some(a=>partners(a).some(x=>ps.includes(x.id)&&x.id!==a))){ // föräldrar som inte är partner: koppla ihop dem
-      for(let i=0;i<P0.length-1;i++)P2(`M${P0[i].x+CW} ${P0[i].y+CH/2}H${P0[i+1].x}`,'cp',ps)}
-    const sy=sy2??(couple?ytop+CH/2:ytop+CH);if(sxp2!=null)sxp=sxp2;
-    const below=kids.every(k=>pos[k.id].y>ytop+CH);
-    if(below){const top=Math.min(...kids.map(k=>pos[k.id].y)),bx=kids.map(k=>pos[k.id].x+CW/2),x1=Math.min(sxp,...bx),x2=Math.max(sxp,...bx);
-      const L=lane[top]||(lane[top]=[]);let n=0;while(n<5&&(L[n]||[]).some(([a,b])=>x1<b+14&&x2>a-14))n++;if(n>=5)n=0;(L[n]||(L[n]=[])).push([x1,x2]);
-      const mid=top-24-n*12;segDbg.push({ps,kids:kids.map(k=>k.id),sx:sxp,sy,mid});
-      for(const k of kids){const kx=pos[k.id].x+CW/2,ok=k.rels.every(bio);
-        P2(`M${sxp} ${sy}V${mid}H${kx}V${pos[k.id].y}`,ok?'':'dash',[...ps,k.id]);
-        if(!ok){const l=k.rels.find(r=>!bio(r)).label;T2(kx+7,pos[k.id].y-6,['adoptiv','styv','foster'].includes(l)?l+dW(k.id):l,'start','',[...ps,k.id])}}
-      if(kids.length>1||kids[0].rels.every(bio))T2(sxp+7,(ytop+CH+mid)/2+4,kids.length>1?'barn':dW(kids[0].id),'start','',[...ps,...kids.map(k=>k.id)]);}
-    else for(const k of kids)P2(`M${sxp} ${sy}L${pos[k.id].x+CW/2} ${pos[k.id].y}`,'dash',[...ps,k.id]);
-  }
-  for(const r of Object.values(tree.rels)){const a=pos[r.a],b=pos[r.b];if(!a||!b)continue;const ids=[r.a,r.b];
-    if(r.type==='partner'){const[l,rr]=a.x<b.x?[a,b]:[b,a];const lb=r.label||'partner';
-      if(a.y===b.y&&Math.abs(rr.x-l.x-CW)<=CG+1){P2(`M${l.x+CW} ${l.y+CH/2}H${rr.x}`,'pt'+(r.label==='skild'?' dash':''),ids);T2((l.x+CW+rr.x)/2,l.y+CH/2-8,lb,'middle','pt',ids)}
-      else{const y=Math.min(a.y,b.y)-12;P2(`M${l.x+CW/2} ${l.y}V${y}H${rr.x+CW/2}V${rr.y}`,'pt dash',ids);T2((l.x+rr.x)/2+CW/2,y-6,lb,'middle','pt',ids)}}
-  }
-  {const sp={};const f=i=>sp[i]==null||sp[i]===i?(sp[i]=i):(sp[i]=f(sp[i]));const labs={};
-   for(const r of Object.values(tree.rels)){if(r.type!=='sibling'||!pos[r.a]||!pos[r.b]||pos[r.a].y!==pos[r.b].y)continue;
-     if(parents(r.a).some(x=>parents(r.b).some(y=>y.id===x.id)))continue;
-     const a=f(r.a),b=f(r.b);if(a!==b)sp[b]=a;(labs[r.a]||(labs[r.a]=new Set())).add(r.label||'syskon')}
-   const cm={};for(const i in sp)(cm[f(i)]||(cm[f(i)]=[])).push(i);
-   for(const k in cm){const m=cm[k];if(m.length<2)continue;const xs=m.map(i=>pos[i].x+CW/2),y=pos[m[0]].y-18;
-     const L=new Set(m.flatMap(i=>[...(labs[i]||[])]));
-     P2(`M${Math.min(...xs)} ${y}H${Math.max(...xs)}`+xs.map(x=>`M${x} ${y}V${y+18}`).join(''),'dot',m);
-     T2((Math.min(...xs)+Math.max(...xs))/2,y-6,L.size===1?[...L][0]:'syskon','middle','',m)}}
-  d=lo.join('')+hi.join('');tx=T.join('');
-  svg.innerHTML=d+tx;
-  $('#cards').innerHTML=Object.keys(pos).map(id=>{const p=P(id),q=pos[id],k=h&&h!==id?kinship(h,id):null;
-    return`<button class="card ${p.sex==='m'?'m':p.sex==='f'?'f':''}${id===sel?' sel':''}" data-go="${esc(id)}" style="left:${q.x}px;top:${q.y}px">
-      <b>${esc(name(id))}</b>${born(p)?`<small>f. ${esc(born(p))}</small>`:''}<span>${esc(years(p)||' ')}</span>${h===id?'<em>Jag</em>':k?`<em>${esc(k.term)}</em>`:''}</button>`}).join('');
-}
-function center(id,smooth=true){const q=pos[id];if(!q)return;cv.scrollTo({left:(q.x+CW/2)*zoom-cv.clientWidth/2,top:(q.y+CH/2)*zoom-cv.clientHeight/2,behavior:smooth?'smooth':'auto'})}
-function select(id,c=true){sel=id;render();if(c)center(id)}
+function select(id,c=true){sel=id;render();if(c)renderer.center(id)}
 
 const STD=['','biologisk','adoptiv','styv','foster','halvsyskon','styvsyskon','fostersyskon','syskon','helsyskon','gift','sambo','särbo','förlovad','skild','partner'];
 const pre=l=>{l=(l||'').toLowerCase();return['adoptiv','styv','foster','halv'].find(p=>l.startsWith(p))||''};
@@ -317,7 +261,7 @@ function sample(){const t=Date.now();let k=0;const items=[],id={};
   R('partner','lars','eva','gift');R('partner','anna','per','sambo');
   for(const c of['johan','sara'])for(const p of['lars','eva'])R('parent',p,c,'');
   R('parent','anna','elin','');R('parent','per','elin','adoptiv');R('parent','johan','maja','');
-  storage.saveAll(items);setTimeout(()=>{sel=id.lars;render();fitAll()},50);toast('Exempelsläkten Andersson är tillagd – den går att ta bort under Importera');
+  storage.saveAll(items);setTimeout(()=>{sel=id.lars;render();renderer.fitAll()},50);toast('Exempelsläkten Andersson är tillagd – den går att ta bort under Importera');
 }
 
 /* ---------- händelser ---------- */
@@ -325,10 +269,10 @@ document.addEventListener('click',e=>{
   const sb=e.target.closest('[data-sex]');if(sb){dlg.querySelectorAll('[data-sex]').forEach(b=>b.classList.toggle('on',b===sb));const s=dlg.querySelector('#f_sex');if(s)s.value=sb.dataset.sex;return}
   const t=e.target.closest('[data-go],[data-act],[data-add],[data-lab],[data-un],[data-tab],[data-pick],[data-ek]');
   if(!t){if(e.target===ov)close();
-    else if(e.target.closest('#cv')&&!e.target.closest('.zoom,.empty')&&!dragMoved&&sel){sel=null;render()}
+    else if(e.target.closest('#cv')&&!e.target.closest('.zoom,.empty')&&!renderer.dragged&&sel){sel=null;render()}
     return}
   const d=t.dataset;
-  if(d.go){if(dragMoved)return;close();$('#hits').hidden=true;$('#q').value='';select(d.go,!t.classList.contains('card'));return}
+  if(d.go){if(renderer.dragged)return;close();$('#hits').hidden=true;$('#q').value='';select(d.go,!t.classList.contains('card'));return}
   if(d.add){openAdd(d.add);return}
   if(d.lab){openLabel(d.lab);return}
   if(d.un){const r=tree.rels[d.un];if(r)confirmBox('Ta bort kopplingen?',`Kopplingen mellan ${name(r.a)} och ${name(r.b)} tas bort. Personerna finns kvar i trädet.`,'unlink',d.un,'Ta bort koppling');return}
@@ -357,11 +301,11 @@ document.addEventListener('click',e=>{
     case'dowipe':{const it=[...Object.keys(tree.rels).map(id=>['rels',id]),...Object.keys(tree.persons).map(id=>['persons',id])];close();sel=null;
       it.forEach(([c,id])=>write(c,id,null));if(home())write('meta','settings',{id:'settings',home:''});render();toast('Trädet är rensat');break}
     case'copy':{const ta=dlg.querySelector('#etxt');navigator.clipboard.writeText(ta.value).then(()=>toast('Kopierat'),()=>{ta.select();toast('Markerat – tryck Ctrl/Cmd+C')});break}
-    case'zin':setZoom(zoom*1.2);break;
-    case'zout':setZoom(zoom/1.2);break;
-    case'all':fitAll();break;
+    case'zin':renderer.setZoom(renderer.zoom*1.2);break;
+    case'zout':renderer.setZoom(renderer.zoom/1.2);break;
+    case'all':renderer.fitAll();break;
     case'help':modal(helpHtml());break;
-    case'mvl':case'mvr':{const y=pos[sel]?.y;const grp=[sel,...siblings(sel).map(s=>s.id)].filter(i=>pos[i]&&pos[i].y===y).sort((a,b)=>pos[a].x-pos[b].x);
+    case'mvl':case'mvr':{const{pos}=treeLayout,y=pos[sel]?.y;const grp=[sel,...siblings(sel).map(s=>s.id)].filter(i=>pos[i]&&pos[i].y===y).sort((a,b)=>pos[a].x-pos[b].x);
       const i=grp.indexOf(sel),j=d.act==='mvl'?i-1:i+1;if(j<0||j>=grp.length){toast(d.act==='mvl'?'Står redan längst till vänster':'Står redan längst till höger');break}
       [grp[i],grp[j]]=[grp[j],grp[i]];grp.forEach((id,k)=>{if(P(id).ord!==k*10)write('persons',id,{...P(id),ord:k*10})});render();break}
   }
@@ -382,12 +326,6 @@ qi.addEventListener('input',()=>{const q=qi.value.trim().toLowerCase();if(!q){hi
   const r=Object.keys(tree.persons).filter(id=>hay(id).includes(q)).slice(0,8);
   hits.innerHTML=r.length?r.map(id=>`<button data-go="${esc(id)}">${esc(name(id))} <small>${esc(years(P(id)))}</small></button>`).join(''):'<p class="hint" style="padding:10px 12px;margin:0">Ingen hittades</p>';hits.hidden=false});
 qi.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=hits.querySelector('button');b&&b.click()}});
-function setZoom(z){const cx=(cv.scrollLeft+cv.clientWidth/2)/zoom,cy=(cv.scrollTop+cv.clientHeight/2)/zoom;zoom=Math.min(2,Math.max(.35,z));drawTree();cv.scrollLeft=cx*zoom-cv.clientWidth/2;cv.scrollTop=cy*zoom-cv.clientHeight/2}
-cv.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(zoom*(e.deltaY<0?1.1:1/1.1))}},{passive:false});
-let drag=null,dragMoved=false;
-cv.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||e.button!==0||e.target.closest('.zoom,.empty button'))return;drag={x:e.clientX,y:e.clientY,l:cv.scrollLeft,t:cv.scrollTop};dragMoved=false});
-window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>5){dragMoved=true;cv.classList.add('drag')}if(dragMoved){cv.scrollLeft=drag.l-dx;cv.scrollTop=drag.t-dy}});
-window.addEventListener('pointerup',()=>{drag=null;cv.classList.remove('drag');setTimeout(()=>dragMoved=false,0)});
 
 render();storage.connect();
 </script>

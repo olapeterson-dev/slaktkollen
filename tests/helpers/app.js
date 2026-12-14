@@ -1,6 +1,7 @@
 // Den kod som testas: filerna i js/ och det som fortfarande ligger kvar i index.html.
 // Koden i index.html körs utan webbläsare, på samma sätt som originalet i original.js.
 import { readFileSync } from 'node:fs';
+import { fakeBrowser } from './original.js';
 
 const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('index.html', root), 'utf8').match(/<script type="module">([\s\S]*?)<\/script>/)[1];
@@ -24,20 +25,14 @@ const code = '"use strict";' + script.replace(IMPORT, '').replace(START, () => `
   getTree: () => tree.toData(),
   layout: () => ({ dims: treeLayout.compute(), pos: treeLayout.pos }),
   parents, children, partners, siblings, ancestors, addRel, kinship, blood: (a, b) => kin.blood(a, b), toGed: () => toGedcom(tree), fromGed: fromGedcom, fromJSON,
+  draw(selected) { renderer.update(selected); return { lines: $('#lines').innerHTML, cards: $('#cards').innerHTML }; },
 };`);
-
-const fakeElement = () => ({
-  addEventListener() {}, style: {}, hidden: false, textContent: '', innerHTML: '',
-});
 
 /** Startar appen med det givna trädet. */
 export function createApp(data) {
-  const browser = {
-    document: { querySelector: fakeElement, addEventListener() {} },
-    window: { addEventListener() {} },
-    localStorage: { getItem: () => null, setItem() {} },
-    navigator: {}, setTimeout: () => 0, clearTimeout() {},
-  };
+  const browser = fakeBrowser();
+  // Modulerna i js/ letar efter sidan bland de globala variablerna.
+  Object.assign(globalThis, { document: browser.document, window: browser.window });
   const variables = { ...browser, ...imported };
   const app = new Function(...Object.keys(variables), code)(...Object.values(variables));
   app.setTree(structuredClone(data));

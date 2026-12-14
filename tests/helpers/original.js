@@ -13,21 +13,27 @@ const code = script.replace(START, () => `return {
   getTree: () => S,
   layout: () => ({ dims: layout(), pos }),
   parents, children, partners, siblings, ancestors, addRel, blood, kinship, toGed, fromGed, fromJSON,
+  draw(selected) { sel = selected; dims = layout(); drawTree(); return { lines: $('#lines').innerHTML, cards: $('#cards').innerHTML }; },
 };`);
 
-// Ett låtsaselement som tål allt appen gör med sidan när den laddas.
-const fakeElement = () => ({
-  addEventListener() {}, style: {}, hidden: false, textContent: '', innerHTML: '',
-});
+/** Låtsaswebbläsare: samma selektor ger alltid samma element. */
+export function fakeBrowser() {
+  const elements = {};
+  const querySelector = selector => elements[selector] ||= {
+    addEventListener() {}, setAttribute() {}, style: {}, hidden: false, textContent: '', innerHTML: '',
+  };
+  return {
+    document: { querySelector, addEventListener() {} },
+    window: { addEventListener() {} },
+    localStorage: { getItem: () => null, setItem() {} },
+    navigator: {}, setTimeout: () => 0, clearTimeout() {},
+  };
+}
 
 /** Skapar en fristående kopia av originalappen med det givna trädet. */
 export function createOriginal(tree) {
-  const document = { querySelector: fakeElement, addEventListener() {} };
-  const window = { addEventListener() {} };
-  const localStorage = { getItem: () => null, setItem() {} };
-  const app = new Function('document', 'window', 'localStorage', 'navigator', 'setTimeout', 'clearTimeout', code)(
-    document, window, localStorage, {}, () => 0, () => {},
-  );
+  const browser = fakeBrowser();
+  const app = new Function(...Object.keys(browser), code)(...Object.values(browser));
   app.setTree(structuredClone(tree));
   return app;
 }
