@@ -42,59 +42,30 @@
 <div id="ov" hidden><div id="dlg" role="dialog" aria-modal="true"></div></div>
 <div id="toast" hidden></div>
 
-<script>
-{
+<script type="module">
+import{esc,uid,gen,yr}from'./js/utils.js';
+import{FamilyTree,born,years}from'./js/FamilyTree.js';
+
 const $=s=>document.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const gen=s=>/[sxz]$/i.test(s)?s:s+'s';
-const yr=s=>(String(s||'').match(/\d{4}/)||[''])[0];
 const MX=900,MY=500,CW=170,CH=86,CG=72,UG=40,RH=CH+92;
 
-let fitted=false,segDbg=[];let S={persons:{},rels:{},meta:{}},I={},sel=null,zoom=1,mode='loading',db=null,pos={},lastCenter=null;
-const P=id=>S.persons[id];
-const name=id=>{const p=P(id);if(!p)return'Okänd';return((p.call||p.first||'')+' '+(p.last||'')).trim()||'Namnlös'};
-const hay=id=>{const p=P(id);return p?[p.first,p.call,p.last,p.birthName].join(' ').toLowerCase():''};
-const born=p=>p.birthName&&p.birthName.trim().toLowerCase()!==(p.last||'').trim().toLowerCase()?p.birthName.trim():'';
+let fitted=false,segDbg=[];let sel=null,zoom=1,mode='loading',db=null,pos={};
+const tree=new FamilyTree({onSave:save,onWarning:t=>toast(t)});
+// Kortnamn för koden nedan, tills den också har flyttats till egna filer.
+const P=id=>tree.person(id),name=id=>tree.name(id),hay=id=>tree.searchText(id),home=()=>tree.home(),sx=id=>tree.sex(id);
+const parents=id=>tree.parents(id),children=id=>tree.children(id),partners=id=>tree.partners(id),siblings=id=>tree.siblings(id),ancestors=id=>tree.ancestors(id);
+const write=(col,id,obj)=>tree.write(col,id,obj),addRel=(type,a,b,label)=>tree.addRel(type,a,b,label),newPerson=f=>tree.addPerson(f);
 function fullName(id){const p=P(id),fs=(p.first||'').split(/\s+/).filter(Boolean),c=(p.call||'').trim().toLowerCase();let hit=false;
   const f=fs.map(w=>{if(c&&!hit&&w.toLowerCase()===c){hit=true;return`<u title="Tilltalsnamn">${esc(w)}</u>`}return esc(w)}).join(' ');
   return(f+(c&&!hit?` "${esc(p.call)}"`:'')+' '+esc(p.last||'')).trim()||'Namnlös'}
-const years=p=>{const b=yr(p.birth),d=yr(p.death);return b&&d?b+'–'+d:b?'f. '+b:d?'d. '+d:''};
-const home=()=>S.meta.settings?.home&&P(S.meta.settings.home)?S.meta.settings.home:null;
-
-/* ---------- index ---------- */
-function index(){
-  I={par:{},chi:{},prt:{},sib:{}};
-  const add=(k,a,v)=>(I[k][a]||(I[k][a]=[])).push(v);
-  for(const r of Object.values(S.rels)){
-    if(!P(r.a)||!P(r.b))continue;
-    if(r.type==='parent'){add('par',r.b,{id:r.a,r});add('chi',r.a,{id:r.b,r})}
-    else if(r.type==='partner'){add('prt',r.a,{id:r.b,r});add('prt',r.b,{id:r.a,r})}
-    else if(r.type==='sibling'){add('sib',r.a,{id:r.b,r});add('sib',r.b,{id:r.a,r})}
-  }
-}
-const parents=id=>I.par[id]||[],children=id=>I.chi[id]||[],partners=id=>I.prt[id]||[];
-function siblings(id){
-  const my=parents(id).map(x=>x.id),out=new Map();
-  for(const pid of my)for(const c of children(pid)){
-    if(c.id===id||out.has(c.id))continue;
-    const th=parents(c.id).map(x=>x.id);
-    const same=th.length===my.length&&th.every(x=>my.includes(x));
-    out.set(c.id,{id:c.id,kind:same?(my.length>1?'helsyskon':'syskon'):'halvsyskon'});
-  }
-  for(const s of I.sib[id]||[])if(!out.has(s.id))out.set(s.id,{id:s.id,r:s.r,kind:s.r.label||'syskon'});
-  return[...out.values()];
-}
 
 /* ---------- släktskap ---------- */
-const sx=id=>P(id)?.sex;
 const aW=id=>sx(id)==='m'?'far':sx(id)==='f'?'mor':'förälder';
 const dW=id=>sx(id)==='m'?'son':sx(id)==='f'?'dotter':'barn';
 const sW=id=>sx(id)==='m'?'bror':sx(id)==='f'?'syster':'syskon';
 const cousin=n=>({2:'kusin',3:'tremänning',4:'fyrmänning',5:'femmänning',6:'sexmänning'})[n]||n+'-männing';
 function anc(ids){const w=ids.map(aW);if(w.length===1)return w[0];let s=w[0]!=='förälder'&&w[1]!=='förälder'?w[0]+w[1]:w[0]!=='förälder'?w[0]+'förälder':gen(w[0])+' '+w[1];for(let k=2;k<w.length;k++)s=gen(s)+' '+w[k];return s}
 function desc(ids){const w=ids.map(dW);if(w.length===1)return w[0];let s=w[0]!=='barn'&&w[1]!=='barn'?w[0]+w[1]:w[0]==='barn'&&w[1]==='barn'?'barnbarn':gen(w[0])+' '+w[1];for(let k=2;k<w.length;k++)s=gen(s)+' '+w[k];return s}
-function ancestors(id){const m=new Map([[id,[id]]]),q=[id];while(q.length){const v=q.shift();for(const p of parents(v))if(!m.has(p.id)){m.set(p.id,[...m.get(v),p.id]);q.push(p.id)}}return m}
 function blood(a,b){
   if(a===b)return null;
   const A=ancestors(a),B=ancestors(b);let best=null;
@@ -122,7 +93,7 @@ function kinship(a,b){
   if(a===b)return{term:'samma person'};
   const d=partners(a).find(x=>x.id===b);if(d)return{term:pWord(d.r,b),path:[a,b]};
   const bl=blood(a,b);if(bl)return bl;
-  const ex=(I.sib[a]||[]).find(x=>x.id===b);
+  const ex=(tree.linkedSiblings(a)).find(x=>x.id===b);
   if(ex){const l=(ex.r.label||'').toLowerCase(),pre=['styv','foster','halv'].find(p=>l.startsWith(p))||'';return{term:pre+sW(b),path:[a,b]}}
   for(const p of partners(a)){if(p.id===b)continue;const t=blood(p.id,b);if(!t)continue;
     const g=sx(b),m={far:'svärfar',mor:'svärmor','förälder':'svärförälder',bror:'svåger',syster:'svägerska',syskon:'svåger/svägerska',son:'styvson',dotter:'styvdotter',barn:'styvbarn'}[t.term];
@@ -135,19 +106,18 @@ function kinship(a,b){
 
 /* ---------- lagring ---------- */
 const LS='slakttradet-v1';
-function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
-function goLocal(){if(mode!=='loading')return;mode='local';try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&j.persons)S={persons:j.persons,rels:j.rels||{},meta:j.meta||{}}}catch(e){}render()}
+function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(tree.toData()))}catch(e){}}
+function goLocal(){if(mode!=='loading')return;mode='local';try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&j.persons)tree.load(j)}catch(e){}render()}
 const chains={};
-function write(col,id,obj){
-  if(obj)S[col][id]=obj;else delete S[col][id];
+function save(col,id,obj){
   if(mode!=='db'){saveLocal();return Promise.resolve()}
   const k=col+'/'+id;
   return chains[k]=(chains[k]||Promise.resolve()).then(()=>obj?db.doc(k).set(obj):db.doc(k).delete()).catch(()=>toast('Kunde inte spara – kontrollera anslutningen'));
 }
 async function bulk(items){
   let n=0;const tot=items.length;
-  if(mode!=='db'){items.forEach(([c,o])=>S[c][o.id]=o);saveLocal();render();return}
-  items.forEach(([c,o])=>S[c][o.id]=o);render();
+  if(mode!=='db'){items.forEach(([c,o])=>tree[c][o.id]=o);saveLocal();render();return}
+  items.forEach(([c,o])=>tree[c][o.id]=o);render();
   for(let i=0;i<items.length;i+=15){await Promise.all(items.slice(i,i+15).map(([c,o])=>write(c,o.id,o)));n=Math.min(tot,i+15);toast('Sparar '+n+' av '+tot+'…',1500)}
   toast('Klart – '+tot+' poster sparade');
 }
@@ -159,22 +129,14 @@ async function connect(){
   if(!d){clearTimeout(t);goLocal();return}
   db=d;mode='db';
   for(const col of['persons','rels','meta']){
-    db.collection(col).onSnapshot(snap=>{clearTimeout(t);const o={};snap.docs.forEach(s=>{o[s.id]=s.data()});S[col]=o;render()},
+    db.collection(col).onSnapshot(snap=>{clearTimeout(t);const o={};snap.docs.forEach(s=>{o[s.id]=s.data()});tree[col]=o;render()},
       ()=>{clearTimeout(t);toast('Kunde inte läsa det sparade trädet')});
   }
   render();
 }
 
 /* ---------- operationer ---------- */
-function addRel(type,a,b,label){
-  if(!a||!b||a===b)return;
-  if(type==='parent'){index();if(ancestors(a).has(b)){toast(name(b)+' kan inte vara förälder till sin egen förfader');return}}
-  const dup=Object.values(S.rels).find(r=>r.type===type&&((r.a===a&&r.b===b)||(type!=='parent'&&r.a===b&&r.b===a)));
-  if(dup)return;
-  const r={id:uid(),type,a,b,label:label||''};write('rels',r.id,r);
-}
-function newPerson(f){const p={id:uid(),first:'',last:'',sex:'',birth:'',birthPlace:'',death:'',deathPlace:'',notes:'',created:Date.now(),...f};write('persons',p.id,p);return p.id}
-function delPerson(id){for(const r of Object.values(S.rels))if(r.a===id||r.b===id)write('rels',r.id,null);write('persons',id,null);if(home()===id)write('meta','settings',{id:'settings',home:''});if(sel===id)sel=null;render()}
+function delPerson(id){tree.removePerson(id);if(sel===id)sel=null;render()}
 
 /* ---------- layout ---------- */
 function baseOrder(ms){
@@ -189,7 +151,7 @@ function rowTopology(row,g){
   const f=i=>par[i]===i?i:(par[i]=f(par[i])),un=(a,b)=>{a=f(a);b=f(b);if(a!==b)par[b]=a};
   const byP={};for(const i of row)for(const p of parents(i))(byP[p.id]||(byP[p.id]=[])).push(i);
   for(const k in byP){const a=byP[k];for(let j=1;j<a.length;j++)un(a[0],a[j])}
-  for(const i of row)for(const s of I.sib[i]||[])if(inRow.has(s.id))un(i,s.id);
+  for(const i of row)for(const s of tree.linkedSiblings(i))if(inRow.has(s.id))un(i,s.id);
   const gm={};for(const i of row)(gm[f(i)]||(gm[f(i)]=[])).push(i);
   let groups=Object.values(gm).map(m=>({m,att:{}}));const gOf={};groups.forEach(G=>G.m.forEach(i=>gOf[i]=G));
   const cpl=[],ek=new Set();
@@ -215,8 +177,8 @@ function rowTopology(row,g){
     chains.push(seq)}
   return{chains,gE,ek}}
 function layout(){
-  index();pos={};
-  const ids=Object.values(S.persons).sort((a,b)=>(a.created||0)-(b.created||0)).map(p=>p.id);
+  tree.reindex();pos={};
+  const ids=Object.values(tree.persons).sort((a,b)=>(a.created||0)-(b.created||0)).map(p=>p.id);
   const h=home();const starts=h?[h,...ids]:ids;
   const seen=new Set();let off=0,maxH=0,maxGen=0;
   const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
@@ -305,7 +267,7 @@ function fitAll(){if(!dims.cw)return;zoom=Math.min(1,Math.max(.35,Math.min((cv.c
   cv.scrollTo({left:(MX+dims.cw/2)*zoom-cv.clientWidth/2,top:(MY+dims.ch/2)*zoom-(cv.clientHeight+56)/2})}
 function render(){
   dims=layout();
-  const n=Object.keys(S.persons).length;
+  const n=Object.keys(tree.persons).length;
   if(sel&&!P(sel))sel=null;
   $('#stats').textContent=mode==='loading'?'Laddar…':n?n+(n===1?' person':' personer')+' · '+dims.gens+(dims.gens===1?' generation':' generationer'):'Inga personer än';
   $('#empty').hidden=!!n||mode==='loading';
@@ -344,13 +306,13 @@ function drawTree(){
       if(kids.length>1||kids[0].rels.every(bio))T2(sxp+7,(ytop+CH+mid)/2+4,kids.length>1?'barn':dW(kids[0].id),'start','',[...ps,...kids.map(k=>k.id)]);}
     else for(const k of kids)P2(`M${sxp} ${sy}L${pos[k.id].x+CW/2} ${pos[k.id].y}`,'dash',[...ps,k.id]);
   }
-  for(const r of Object.values(S.rels)){const a=pos[r.a],b=pos[r.b];if(!a||!b)continue;const ids=[r.a,r.b];
+  for(const r of Object.values(tree.rels)){const a=pos[r.a],b=pos[r.b];if(!a||!b)continue;const ids=[r.a,r.b];
     if(r.type==='partner'){const[l,rr]=a.x<b.x?[a,b]:[b,a];const lb=r.label||'partner';
       if(a.y===b.y&&Math.abs(rr.x-l.x-CW)<=CG+1){P2(`M${l.x+CW} ${l.y+CH/2}H${rr.x}`,'pt'+(r.label==='skild'?' dash':''),ids);T2((l.x+CW+rr.x)/2,l.y+CH/2-8,lb,'middle','pt',ids)}
       else{const y=Math.min(a.y,b.y)-12;P2(`M${l.x+CW/2} ${l.y}V${y}H${rr.x+CW/2}V${rr.y}`,'pt dash',ids);T2((l.x+rr.x)/2+CW/2,y-6,lb,'middle','pt',ids)}}
   }
   {const sp={};const f=i=>sp[i]==null||sp[i]===i?(sp[i]=i):(sp[i]=f(sp[i]));const labs={};
-   for(const r of Object.values(S.rels)){if(r.type!=='sibling'||!pos[r.a]||!pos[r.b]||pos[r.a].y!==pos[r.b].y)continue;
+   for(const r of Object.values(tree.rels)){if(r.type!=='sibling'||!pos[r.a]||!pos[r.b]||pos[r.a].y!==pos[r.b].y)continue;
      if(parents(r.a).some(x=>parents(r.b).some(y=>y.id===x.id)))continue;
      const a=f(r.a),b=f(r.b);if(a!==b)sp[b]=a;(labs[r.a]||(labs[r.a]=new Set())).add(r.label||'syskon')}
    const cm={};for(const i in sp)(cm[f(i)]||(cm[f(i)]=[])).push(i);
@@ -383,7 +345,7 @@ function helpHtml(){const modeTxt=mode==='db'?'Trädet sparas automatiskt och fi
 function renderPanel(){
   const el=$('#panel');$('main').classList.toggle('nosel',!sel);
   const modeTxt=mode==='db'?'Trädet sparas automatiskt och finns kvar på alla dina enheter.':mode==='local'?'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.':'';
-  if(!sel){const n=Object.keys(S.persons).length;
+  if(!sel){const n=Object.keys(tree.persons).length;
     el.innerHTML=n?`<h2>Välj en person</h2><p class="meta">Klicka på ett kort i trädet för att se detaljer, namnge kopplingar och lägga till föräldrar, syskon, partner eller barn.</p><p class="meta">Dra i bakgrunden för att flytta runt i trädet. Tips: markera dig själv som <b>Jag</b> så visar varje kort hur personen är släkt med dig.</p><p class="mode">${modeTxt}</p>`
       :`<h2>Så funkar det</h2><p class="meta">1. Lägg till en första person.<br>2. Välj personen och klicka på + Förälder, + Syskon, + Partner eller + Barn.<br>3. Ge kopplingarna namn, till exempel gift, sambo, adoptiv eller styv.<br>4. Använd Släktskap för att se hur två personer är släkt.</p><p class="mode">${modeTxt}</p>`;return}
   const p=P(sel),h=home(),k=h&&h!==sel?kinship(h,sel):null;
@@ -391,7 +353,7 @@ function renderPanel(){
   const info=[p.birth||p.birthPlace?'Född '+place(p.birth,p.birthPlace):'',p.death||p.deathPlace?'Död '+place(p.death,p.deathPlace):''].filter(Boolean);
   const sec=(t,list,type)=>`<div class="sec"><h3>${t}<button data-add="${type}">+ Lägg till</button></h3>${list.length?list.map(x=>relRow(x,type)).join(''):'<div class="none">Ingen tillagd</div>'}</div>`;
   const direct=new Set([sel,...parents(sel),...children(sel),...partners(sel),...siblings(sel)].map(x=>typeof x==='string'?x:x.id));
-  const more=Object.keys(S.persons).filter(id=>!direct.has(id)).map(id=>({id,k:kinship(sel,id)})).filter(o=>o.k)
+  const more=Object.keys(tree.persons).filter(id=>!direct.has(id)).map(id=>({id,k:kinship(sel,id)})).filter(o=>o.k)
     .sort((a,b)=>(a.k.path?.length||0)-(b.k.path?.length||0)||name(a.id).localeCompare(name(b.id),'sv')).slice(0,40);
   const moreSec=`<div class="sec"><h3>Övrig släkt</h3>${more.length?more.map(o=>`<div class="rel"><button class="go" data-go="${esc(o.id)}">${esc(name(o.id))}<small>${esc(years(P(o.id)))}</small></button><span class="chip">${esc(o.k.term)}</span><span style="width:36px"></span></div>`).join(''):'<div class="none">Mor- och farföräldrar, kusiner, mostrar och andra släktingar visas här automatiskt.</div>'}
 </div>`;
@@ -482,7 +444,7 @@ function preview(){const box=dlg.querySelector('#prev');if(!box)return;
 function viaPartners(){const box=dlg.querySelector('#vp');if(!box)return;const v=dlg.querySelector('.via:checked')?.value;const ps=v?partners(v):[];
   setTimeout(preview);box.innerHTML=ps.length?`<span class="hint">Barnet är också barn till:</span>${ps.map((x,i)=>`<label><input type="checkbox" class="cp" value="${esc(x.id)}"${i===0&&x.r.label!=='skild'?' checked':''}>${esc(name(x.id))}</label>`).join('')}`:''}
 function fillPick(q){const l=dlg.querySelector('#plist');if(!l)return;q=q.toLowerCase();
-  const list=Object.keys(S.persons).filter(id=>id!==sel&&hay(id).includes(q)).sort((a,b)=>name(a).localeCompare(name(b),'sv')).slice(0,60);
+  const list=Object.keys(tree.persons).filter(id=>id!==sel&&hay(id).includes(q)).sort((a,b)=>name(a).localeCompare(name(b),'sv')).slice(0,60);
   l.innerHTML=list.length?list.map(id=>`<button data-pick="${esc(id)}"${id===picked?' class="on"':''}>${esc(name(id))} <small>${esc(years(P(id)))}</small></button>`).join(''):'<p class="hint" style="padding:8px 12px">Inga träffar</p>'}
 function saveAdd(type){
   const isNew=!dlg.querySelector('#tNew').hidden;let t;
@@ -498,14 +460,14 @@ function saveAdd(type){
   if(type==='sibling'){if(cps.length)cps.forEach(pid=>addRel('parent',pid,t,parents(sel).find(x=>x.id===pid)?.r.label||''));else addRel('sibling',sel,t,lab)}
   close();render();toast(name(t)+' tillagd');
 }
-function openLabel(rid){const r=S.rels[rid];if(!r)return;const type=r.type==='parent'?(r.b===sel?'parent':'child'):r.type;
+function openLabel(rid){const r=tree.rels[rid];if(!r)return;const type=r.type==='parent'?(r.b===sel?'parent':'child'):r.type;
   const other=r.a===sel?r.b:r.a;
   modal(`<h2>${esc(name(other))}</h2><p class="hint" style="margin:-6px 0 14px">Vad för slags ${TITLE[type]} är det?</p><div class="grid2">${labSel(type,r.label)}</div>
   <div class="foot"><button class="btn ghost" data-act="close">Avbryt</button><button class="btn pri" data-act="savelab" data-id="${esc(rid)}">Spara</button></div>`)}
 function confirmBox(title,text,act,id,yes){modal(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="foot"><button class="btn ghost" data-act="close">Avbryt</button><button class="btn pri" data-act="${act}" data-id="${esc(id||'')}">${esc(yes)}</button></div>`)}
 
 function openKin(){
-  const ids=Object.keys(S.persons).sort((a,b)=>name(a).localeCompare(name(b),'sv'));
+  const ids=Object.keys(tree.persons).sort((a,b)=>name(a).localeCompare(name(b),'sv'));
   if(ids.length<2){toast('Lägg till minst två personer först');return}
   const a=home()||sel||ids[0],b=sel&&sel!==a?sel:ids.find(i=>i!==a);
   const opts=v=>ids.map(id=>`<option value="${esc(id)}"${id===v?' selected':''}>${esc(name(id))}${years(P(id))?' ('+esc(years(P(id)))+')':''}</option>`).join('');
@@ -528,9 +490,9 @@ function fromGedDate(s){s=String(s||'').trim().toUpperCase();let m;
   if(m=s.match(/^([A-Z]{3}) (\d{4})$/)){const i=MON.indexOf(m[1]);if(i>=0)return`${m[2]}-${String(i+1).padStart(2,'0')}`}
   return s.replace(/^(ABT|ABOUT|EST|CAL)\s+/,'ca ').replace(/^BEF\s+/,'före ').replace(/^AFT\s+/,'efter ')}
 function toGed(){
-  index();const ids=Object.keys(S.persons),xi={};ids.forEach((id,i)=>xi[id]='@I'+(i+1)+'@');
+  tree.reindex();const ids=Object.keys(tree.persons),xi={};ids.forEach((id,i)=>xi[id]='@I'+(i+1)+'@');
   const fams=new Map(),key=a=>a.slice().sort().join('|');
-  for(const r of Object.values(S.rels))if(r.type==='partner'&&P(r.a)&&P(r.b))fams.set(key([r.a,r.b]),{ps:[r.a,r.b],kids:[],r});
+  for(const r of Object.values(tree.rels))if(r.type==='partner'&&P(r.a)&&P(r.b))fams.set(key([r.a,r.b]),{ps:[r.a,r.b],kids:[],r});
   for(const id of ids){const ps=parents(id).map(x=>x.id).slice(0,2);if(!ps.length)continue;const k=key(ps);if(!fams.has(k))fams.set(k,{ps,kids:[]});fams.get(k).kids.push(id)}
   const famc={},famsOf={};let n=0;for(const f of fams.values()){f.x='@F'+(++n)+'@';f.ps.forEach(p=>(famsOf[p]||(famsOf[p]=[])).push(f.x));f.kids.forEach(c=>(famc[c]||(famc[c]=[])).push(f))}
   const L=['0 HEAD','1 SOUR Slaktkollen','1 GEDC','2 VERS 5.5.1','2 FORM LINEAGE-LINKED','1 CHAR UTF-8'];
@@ -574,11 +536,11 @@ function fromJSON(txt){const j=JSON.parse(txt),idm={},items=[];
   for(const r of Object.values(j.rels||{}))if(idm[r.a]&&idm[r.b])items.push(['rels',{...r,id:uid(),a:idm[r.a],b:idm[r.b]}]);
   return items}
 let expKind='ged';
-function openExp(){if(!Object.keys(S.persons).length){toast('Trädet är tomt');return}
+function openExp(){if(!Object.keys(tree.persons).length){toast('Trädet är tomt');return}
   modal(`<h2>Exportera trädet</h2><div class="tabs"><button data-ek="ged"${expKind==='ged'?' class="on"':''}>GEDCOM</button><button data-ek="json"${expKind==='json'?' class="on"':''}>Säkerhetskopia (JSON)</button></div>
   <p class="hint" id="ehint"></p><textarea id="etxt" readonly></textarea>
   <div class="foot"><button class="btn ghost" data-act="close">Stäng</button><button class="btn pri" data-act="copy">Kopiera</button></div>`);fillExp()}
-function fillExp(){dlg.querySelector('#etxt').value=expKind==='ged'?toGed():JSON.stringify({persons:S.persons,rels:S.rels},null,1);
+function fillExp(){dlg.querySelector('#etxt').value=expKind==='ged'?toGed():JSON.stringify({persons:tree.persons,rels:tree.rels},null,1);
   dlg.querySelector('#ehint').textContent=expKind==='ged'?'GEDCOM är standardformatet för släktforskning. Kopiera texten, spara den som en fil som slutar på .ged och importera den i t.ex. MyHeritage, Geni eller Ancestry.':'Spara texten som en .json-fil. Den kan läsas in här igen med alla kopplingar och namn kvar.'}
 function openImp(){modal(`<h2>Importera</h2><p class="hint" style="margin-top:0">Välj en GEDCOM-fil (.ged) från en annan tjänst eller en säkerhetskopia (.json). Personerna läggs till i trädet du redan har.</p>
   <label style="margin-top:12px">Fil<input type="file" id="ifile" accept=".ged,.json,.txt"></label>
@@ -616,7 +578,7 @@ document.addEventListener('click',e=>{
   if(d.go){if(dragMoved)return;close();$('#hits').hidden=true;$('#q').value='';select(d.go,!t.classList.contains('card'));return}
   if(d.add){openAdd(d.add);return}
   if(d.lab){openLabel(d.lab);return}
-  if(d.un){const r=S.rels[d.un];if(r)confirmBox('Ta bort kopplingen?',`Kopplingen mellan ${name(r.a)} och ${name(r.b)} tas bort. Personerna finns kvar i trädet.`,'unlink',d.un,'Ta bort koppling');return}
+  if(d.un){const r=tree.rels[d.un];if(r)confirmBox('Ta bort kopplingen?',`Kopplingen mellan ${name(r.a)} och ${name(r.b)} tas bort. Personerna finns kvar i trädet.`,'unlink',d.un,'Ta bort koppling');return}
   if(d.tab){dlg.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b===t));dlg.querySelector('#tNew').hidden=d.tab!=='new';dlg.querySelector('#tOld').hidden=d.tab!=='old';if(d.tab==='old')dlg.querySelector('#fq').focus();return}
   if(d.pick){picked=d.pick;fillPick(dlg.querySelector('#fq').value);return}
   if(d.ek){expKind=d.ek;dlg.querySelectorAll('[data-ek]').forEach(b=>b.classList.toggle('on',b===t));fillExp();return}
@@ -632,14 +594,14 @@ document.addEventListener('click',e=>{
     case'savep':{const f=readPerson();if(!f.first&&!f.last){toast('Skriv minst ett namn');return}
       if(d.id){write('persons',d.id,{...P(d.id),...f});close();render()}else{const id=newPerson(f);close();select(id)}break}
     case'saveadd':saveAdd(d.type);break;
-    case'savelab':{const r=S.rels[d.id];if(r)write('rels',r.id,{...r,label:readLab()});close();render();break}
+    case'savelab':{const r=tree.rels[d.id];if(r)write('rels',r.id,{...r,label:readLab()});close();render();break}
     case'kin':openKin();break;
     case'swap':{const a=dlg.querySelector('#ka'),b=dlg.querySelector('#kb'),v=a.value;a.value=b.value;b.value=v;showKin();break}
     case'exp':openExp();break;
     case'imp':openImp();break;
     case'doimp':doImport();break;
     case'wipe':confirmBox('Rensa hela trädet?','Alla personer och kopplingar raderas. Exportera en säkerhetskopia först om du vill ha kvar något.','dowipe','','Radera allt');break;
-    case'dowipe':{const it=[...Object.keys(S.rels).map(id=>['rels',id]),...Object.keys(S.persons).map(id=>['persons',id])];close();sel=null;
+    case'dowipe':{const it=[...Object.keys(tree.rels).map(id=>['rels',id]),...Object.keys(tree.persons).map(id=>['persons',id])];close();sel=null;
       it.forEach(([c,id])=>write(c,id,null));if(home())write('meta','settings',{id:'settings',home:''});render();toast('Trädet är rensat');break}
     case'copy':{const ta=dlg.querySelector('#etxt');navigator.clipboard.writeText(ta.value).then(()=>toast('Kopierat'),()=>{ta.select();toast('Markerat – tryck Ctrl/Cmd+C')});break}
     case'zin':setZoom(zoom*1.2);break;
@@ -664,7 +626,7 @@ dlg.addEventListener('input',e=>{if(e.target.id==='fq')fillPick(e.target.value)}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!ov.hidden)close();else if(!$('#hits').hidden)$('#hits').hidden=true;else if(sel){sel=null;render()}}});
 const qi=$('#q'),hits=$('#hits');
 qi.addEventListener('input',()=>{const q=qi.value.trim().toLowerCase();if(!q){hits.hidden=true;return}
-  const r=Object.keys(S.persons).filter(id=>hay(id).includes(q)).slice(0,8);
+  const r=Object.keys(tree.persons).filter(id=>hay(id).includes(q)).slice(0,8);
   hits.innerHTML=r.length?r.map(id=>`<button data-go="${esc(id)}">${esc(name(id))} <small>${esc(years(P(id)))}</small></button>`).join(''):'<p class="hint" style="padding:10px 12px;margin:0">Ingen hittades</p>';hits.hidden=false});
 qi.addEventListener('keydown',e=>{if(e.key==='Enter'){const b=hits.querySelector('button');b&&b.click()}});
 function setZoom(z){const cx=(cv.scrollLeft+cv.clientWidth/2)/zoom,cy=(cv.scrollTop+cv.clientHeight/2)/zoom;zoom=Math.min(2,Math.max(.35,z));drawTree();cv.scrollLeft=cx*zoom-cv.clientWidth/2;cv.scrollTop=cy*zoom-cv.clientHeight/2}
@@ -675,7 +637,6 @@ window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-dra
 window.addEventListener('pointerup',()=>{drag=null;cv.classList.remove('drag');setTimeout(()=>dragMoved=false,0)});
 
 render();connect();
-}
 </script>
 </body>
 </html>
