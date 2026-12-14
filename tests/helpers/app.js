@@ -20,7 +20,7 @@ const code = '"use strict";' + script.replace(IMPORT, '').replace(START, () => `
   setTree(data) { tree.load(data); },
   getTree: () => tree.toData(),
   layout: () => ({ dims: layout(), pos }),
-  parents, children, partners, siblings, ancestors, addRel, blood, kinship, toGed, fromGed, fromJSON,
+  parents, children, partners, siblings, ancestors, addRel, kinship, blood: (a, b) => kin.blood(a, b), toGed, fromGed, fromJSON,
 };`);
 
 const fakeElement = () => ({

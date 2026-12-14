@@ -49,7 +49,10 @@ test('alla släktskap är exakt samma som i originalet', () => {
     const now = createApp(tree), original = createOriginal(tree), ids = Object.keys(tree.persons);
     for (const a of ids) {
       assert.deepEqual(now.siblings(a), original.siblings(a), name);
-      for (const b of ids) assert.deepEqual(now.kinship(a, b), original.kinship(a, b), `${name}: ${a}, ${b}`);
+      for (const b of ids) {
+        assert.deepEqual(now.kinship(a, b), original.kinship(a, b), `${name}: ${a}, ${b}`);
+        assert.deepEqual(now.blood(a, b), original.blood(a, b), `${name}: ${a}, ${b}`);
+      }
     }
   }
 });

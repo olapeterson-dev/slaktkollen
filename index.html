@@ -45,64 +45,22 @@
 <script type="module">
 import{esc,uid,gen,yr}from'./js/utils.js';
 import{FamilyTree,born,years}from'./js/FamilyTree.js';
+import{Kinship}from'./js/Kinship.js';
 
 const $=s=>document.querySelector(s);
 const MX=900,MY=500,CW=170,CH=86,CG=72,UG=40,RH=CH+92;
 
 let fitted=false,segDbg=[];let sel=null,zoom=1,mode='loading',db=null,pos={};
 const tree=new FamilyTree({onSave:save,onWarning:t=>toast(t)});
+const kin=new Kinship(tree);
 // Kortnamn för koden nedan, tills den också har flyttats till egna filer.
 const P=id=>tree.person(id),name=id=>tree.name(id),hay=id=>tree.searchText(id),home=()=>tree.home(),sx=id=>tree.sex(id);
 const parents=id=>tree.parents(id),children=id=>tree.children(id),partners=id=>tree.partners(id),siblings=id=>tree.siblings(id),ancestors=id=>tree.ancestors(id);
 const write=(col,id,obj)=>tree.write(col,id,obj),addRel=(type,a,b,label)=>tree.addRel(type,a,b,label),newPerson=f=>tree.addPerson(f);
+const aW=id=>kin.parentWord(id),dW=id=>kin.childWord(id),sW=id=>kin.siblingWord(id),pWord=(r,id)=>kin.partnerWord(r,id),kinship=(a,b)=>kin.kinship(a,b);
 function fullName(id){const p=P(id),fs=(p.first||'').split(/\s+/).filter(Boolean),c=(p.call||'').trim().toLowerCase();let hit=false;
   const f=fs.map(w=>{if(c&&!hit&&w.toLowerCase()===c){hit=true;return`<u title="Tilltalsnamn">${esc(w)}</u>`}return esc(w)}).join(' ');
   return(f+(c&&!hit?` "${esc(p.call)}"`:'')+' '+esc(p.last||'')).trim()||'Namnlös'}
-
-/* ---------- släktskap ---------- */
-const aW=id=>sx(id)==='m'?'far':sx(id)==='f'?'mor':'förälder';
-const dW=id=>sx(id)==='m'?'son':sx(id)==='f'?'dotter':'barn';
-const sW=id=>sx(id)==='m'?'bror':sx(id)==='f'?'syster':'syskon';
-const cousin=n=>({2:'kusin',3:'tremänning',4:'fyrmänning',5:'femmänning',6:'sexmänning'})[n]||n+'-männing';
-function anc(ids){const w=ids.map(aW);if(w.length===1)return w[0];let s=w[0]!=='förälder'&&w[1]!=='förälder'?w[0]+w[1]:w[0]!=='förälder'?w[0]+'förälder':gen(w[0])+' '+w[1];for(let k=2;k<w.length;k++)s=gen(s)+' '+w[k];return s}
-function desc(ids){const w=ids.map(dW);if(w.length===1)return w[0];let s=w[0]!=='barn'&&w[1]!=='barn'?w[0]+w[1]:w[0]==='barn'&&w[1]==='barn'?'barnbarn':gen(w[0])+' '+w[1];for(let k=2;k<w.length;k++)s=gen(s)+' '+w[k];return s}
-function blood(a,b){
-  if(a===b)return null;
-  const A=ancestors(a),B=ancestors(b);let best=null;
-  for(const[c,pa]of A){const pb=B.get(c);if(!pb)continue;const up=pa.length-1,down=pb.length-1;if(!best||up+down<best.up+best.down)best={up,down,pa,pb}}
-  if(!best)return null;
-  const{up,down,pa,pb}=best,rev=[...pb].reverse();let t;
-  if(up===0)t=desc(rev.slice(1));
-  else if(down===0)t=anc(pa.slice(1));
-  else if(up===1&&down===1){const x=parents(a).map(p=>p.id),y=parents(b).map(p=>p.id);t=(x.length===y.length&&x.every(i=>y.includes(i))?'':'halv')+sW(b)}
-  else if(up===2&&down===1){const s=sx(pa[1]),g=sx(b);t=s==='m'?(g==='m'?'farbror':g==='f'?'faster':'fars syskon'):s==='f'?(g==='m'?'morbror':g==='f'?'moster':'mors syskon'):'förälders '+sW(b)}
-  else if(up===1&&down===2){const s=sx(pb[1]);t=s&&s!=='x'&&sx(b)&&sx(b)!=='x'?(s==='m'?'bror':'syster')+dW(b):gen(sW(pb[1]))+' '+dW(b)}
-  else if(up===down)t=cousin(up);
-  else if(down===1)t=gen(anc(pa.slice(1,up)))+' '+sW(b);
-  else if(up===1)t=gen(sW(rev[1]))+' '+desc(rev.slice(2));
-  else if(up>down)t=gen(anc(pa.slice(1,up-down+1)))+' '+cousin(down);
-  else t=gen(cousin(up))+' '+desc(rev.slice(up+1));
-  return{term:t,path:[...pa,...rev.slice(1)]};
-}
-function pWord(r,id){const l=(r.label||'').toLowerCase(),s=sx(id);
-  if(l==='gift')return s==='m'?'make':s==='f'?'maka':'make/maka';
-  if(l==='skild')return'före detta '+(s==='m'?'make':s==='f'?'maka':'partner');
-  if(l==='förlovad')return s==='m'?'fästman':s==='f'?'fästmö':'förlovad';
-  return l&&l!=='partner'?l:'partner'}
-function kinship(a,b){
-  if(a===b)return{term:'samma person'};
-  const d=partners(a).find(x=>x.id===b);if(d)return{term:pWord(d.r,b),path:[a,b]};
-  const bl=blood(a,b);if(bl)return bl;
-  const ex=(tree.linkedSiblings(a)).find(x=>x.id===b);
-  if(ex){const l=(ex.r.label||'').toLowerCase(),pre=['styv','foster','halv'].find(p=>l.startsWith(p))||'';return{term:pre+sW(b),path:[a,b]}}
-  for(const p of partners(a)){if(p.id===b)continue;const t=blood(p.id,b);if(!t)continue;
-    const g=sx(b),m={far:'svärfar',mor:'svärmor','förälder':'svärförälder',bror:'svåger',syster:'svägerska',syskon:'svåger/svägerska',son:'styvson',dotter:'styvdotter',barn:'styvbarn'}[t.term];
-    return{term:m||gen(pWord(p.r,p.id))+' '+t.term,path:[a,...t.path]}}
-  for(const q of partners(b)){if(q.id===a)continue;const t=blood(a,q.id);if(!t)continue;
-    const g=sx(b),k=t.term,m=['son','dotter','barn'].includes(k)?(g==='m'?'svärson':g==='f'?'svärdotter':'svärbarn'):['bror','syster','syskon'].includes(k)?(g==='m'?'svåger':g==='f'?'svägerska':'svåger/svägerska'):['far','mor','förälder'].includes(k)&&!parents(a).some(x=>x.id===b)?(g==='m'?'styvfar':g==='f'?'styvmor':'styvförälder'):null;
-    return{term:m||gen(k)+' '+pWord(q.r,b),path:[...t.path,b]}}
-  return null;
-}
 
 /* ---------- lagring ---------- */
 const LS='slakttradet-v1';
