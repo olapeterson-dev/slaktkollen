@@ -4,7 +4,7 @@ import { esc } from './utils.js';
 import { MAX_NAME_LENGTH } from './TreeArchive.js';
 
 export class TreesDialog {
-  /** app ska ha tree (det öppna trädet), createTree(namn) och render(). */
+  /** app ska ha tree (det öppna trädet), storage, createTree(namn) och render(). */
   constructor(archive, dialogs, app) {
     this.archive = archive;
     this.dialogs = dialogs;
@@ -33,7 +33,7 @@ export class TreesDialog {
   }
 
   rowHtml({ id, name }) {
-    const { archive, app } = this, isOpen = id === archive.active;
+    const { archive, app } = this, isOpen = id === archive.active && app.storage.mode !== 'shared';
     const count = isOpen ? Object.keys(app.tree.persons).length : archive.countPersons(id);
     const open = isOpen ? '<span class="chip">Öppet nu</span>' : `<button class="btn" data-act="opentree" data-id="${esc(id)}">Öppna</button>`;
     const remove = archive.trees.length > 1

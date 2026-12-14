@@ -11,6 +11,7 @@ import { Dialogs } from './Dialogs.js';
 import { AddDialog } from './AddDialog.js';
 import { BackupReminder } from './BackupReminder.js';
 import { TreeArchive } from './TreeArchive.js';
+import { isShareLink, readShareLink } from './shareLink.js';
 import { TreesDialog } from './TreesDialog.js';
 import { createSampleFamily } from './sampleFamily.js';
 import { toast } from './toast.js';
@@ -23,13 +24,14 @@ class App {
   constructor() {
     this.selected = null;   // id för den valda personen
     this.fitted = false;    // sant när trädet har zoomats så att allt syns
+    this.sharedName = '';   // namnet på trädet som kom från en länk
     this.undoAction = null; // lägger tillbaka det som togs bort senast
     this.archive = new TreeArchive();
     this.backup = new BackupReminder(this.archive.reminderKeyOf(this.archive.active));
 
     this.tree = new FamilyTree({
       onSave: (collection, id, record) => {
-        this.backup.treeChanged();
+        this.treeChanged();
         return this.storage.save(collection, id, record);
       },
       onWarning: toast,
@@ -67,13 +69,27 @@ class App {
       if (e.key === 'Enter') this.searchHits.querySelector('button')?.click();
     });
     this.fileInput.addEventListener('change', () => this.openFile());
+    window.addEventListener('hashchange', () => this.openSharedTree());   // en ny länk i samma flik
     this.render();
-    this.storage.connect().then(() => this.startReminder());
+    this.load();
+  }
+
+  /** Visar trädet från länken om det finns ett, annars användarens eget. */
+  async load() {
+    if (await this.openSharedTree()) return;
+    await this.storage.connect();
+    this.startReminder();
   }
 
   /** Träd som aldrig har haft någon påminnelse om säkerhetskopia: börja räkna nu. */
   startReminder() {
+    if (this.storage.mode === 'shared') return;
     if (!this.backup.isKnown && Object.keys(this.tree.persons).length) this.backup.treeChanged();
+  }
+
+  /** Trädet har ändrats. Ett delat träd är inte användarens eget och behöver ingen säkerhetskopia. */
+  treeChanged() {
+    if (this.storage.mode !== 'shared') this.backup.treeChanged();
   }
 
   /* ---------- visa ---------- */
@@ -102,7 +118,10 @@ class App {
     const { mode, saveFailed } = this.storage, isLocal = mode === 'local';
     const saveButton = '<button class="btn pri" data-act="backup">Spara säkerhetskopia</button>';
     let html = '';
-    if (isLocal && saveFailed) {
+    if (mode === 'shared') {
+      const name = this.sharedName ? `: ${esc(this.sharedName)}` : '';
+      html = `<p><b>Du tittar på ett delat släktträd${name}.</b> Spara det bland dina träd om du vill ha det kvar eller ändra i det.</p><button class="btn pri" data-act="keepshared">Spara i Mina träd</button><button class="btn ghost" data-act="leaveshared">Till mitt eget träd</button>`;
+    } else if (isLocal && saveFailed) {
       html = `<p><b>Trädet sparas inte.</b> Webbläsarens lagring är full eller avstängd. Spara en säkerhetskopia innan du stänger sidan, annars försvinner dina ändringar.</p>${count ? saveButton : ''}`;
     } else if (isLocal && this.backup.isDue && count >= MIN_PERSONS_FOR_REMINDER) {
       html = `<p><b>Dags för en säkerhetskopia?</b> Trädet finns bara i den här webbläsaren, och du har ändringar som inte är sparade i någon fil.</p>${saveButton}<button class="btn ghost" data-act="snooze">Påminn mig senare</button>`;
@@ -113,6 +132,7 @@ class App {
 
   /** Namnet på trädet som är öppet. Tomt om det bara finns ett, då behövs inget namn. */
   get treeName() {
+    if (this.storage.mode === 'shared') return this.sharedName;
     return this.storage.mode === 'local' && this.archive.trees.length > 1 ? this.archive.activeName : '';
   }
 
@@ -207,6 +227,10 @@ class App {
         this.render();
       },
 
+      // ett träd från en länk
+      keepshared: () => this.keepSharedTree(),
+      leaveshared: () => this.showTree(this.archive.active),
+
       // mina träd
       newtree: () => this.createTree(this.treesDialog.newName),
       opentree: ({ id }) => this.openTree(id),
@@ -280,7 +304,7 @@ class App {
     this.render();
     this.offerUndo(message, () => {
       const items = this.tree.restore(before);
-      this.backup.treeChanged();
+      this.treeChanged();
       this.selected = selected;
       this.storage.saveAll(items);
     });
@@ -339,18 +363,64 @@ class App {
   showTree(id) {
     this.archive.open(id);
     this.backup = new BackupReminder(this.archive.reminderKeyOf(id));
+    this.removeLinkFromAddress();
+    this.resetView();
+    this.storage.openTree();
+    this.startReminder();
+  }
+
+  /** Glömmer det som hörde till trädet som visades förut. */
+  resetView() {
     this.undoAction = null;
     this.selected = null;
     this.fitted = false;
     this.searchInput.value = '';
     this.searchHits.hidden = true;
     this.dialogs.close();
-    this.storage.openTree();
+  }
+
+  /* ---------- träd från en länk ---------- */
+
+  /** Visar trädet i sidans adress. Användarens egna träd ändras inte. Ger false om det inte finns något. */
+  async openSharedTree() {
+    if (!isShareLink(location.hash) || this.storage.mode === 'db' || this.hasUnsavedChanges()) return false;
+    let shared;
+    try {
+      shared = await readShareLink(location.hash);
+    } catch {
+      this.removeLinkFromAddress();
+      toast('Länken är trasig eller avklippt. Be om en ny, eller om en fil i stället.', 8000);
+      return false;
+    }
+    this.sharedName = shared.name;
+    this.resetView();
+    this.storage.showShared(shared.tree);
+    return true;
+  }
+
+  /** Sparar det delade trädet som ett nytt träd bland användarens egna. */
+  keepSharedTree() {
+    const id = this.archive.create(this.sharedName || 'Delat träd');
+    if (!id) {
+      toast('Trädet gick inte att spara – webbläsarens lagring är full eller avstängd');
+      return;
+    }
+    this.archive.open(id);
+    this.backup = new BackupReminder(this.archive.reminderKeyOf(id));
+    this.removeLinkFromAddress();
+    this.storage.keepShared();
     this.startReminder();
+    toast('Sparat i Mina träd');
+  }
+
+  /** Tar bort trädet ur adressen, så att det inte öppnas igen när man laddar om sidan. */
+  removeLinkFromAddress() {
+    if (isShareLink(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   }
 
   /** Anropas när användaren har sparat trädet som en fil. */
   backupSaved() {
+    if (this.storage.mode === 'shared') return;
     this.backup.backupSaved();
     this.render();
   }
@@ -377,7 +447,7 @@ class App {
   /** Lägger till importerade poster och zoomar sedan så att allt syns. */
   async importItems(items) {
     this.fitted = false;
-    this.backup.treeChanged();
+    this.treeChanged();
     await this.storage.saveAll(items);
   }
 

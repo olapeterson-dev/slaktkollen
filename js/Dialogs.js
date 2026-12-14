@@ -11,12 +11,14 @@ import { findDuplicate, newDateProblems } from './checks.js';
 import { labelFields, personFields, readLabel, readPerson, toggleOwnLabel } from './forms.js';
 import { createTreeImage } from './TreeImage.js';
 import { saveFile } from './saveFile.js';
+import { LONG_LINK, createShareLink } from './shareLink.js';
 import { toast } from './toast.js';
 
 const CANCEL = '<button class="btn ghost" data-act="close">Avbryt</button>';
 const EXPORT_HINTS = {
   ged: 'GEDCOM är standardformatet för släktforskning. Spara filen och importera den i t.ex. MyHeritage, Geni eller Ancestry.',
   json: 'Spara filen på datorn. Den kan läsas in här igen med alla kopplingar och namn kvar.',
+  link: 'Den som öppnar länken ser trädet som det är nu. Ändringar du gör sedan följer inte med, då behöver du skicka en ny länk. Alla som får länken kan se allt i trädet, även födelsedatum och anteckningar.',
   png: 'Hela trädet som en bild. Zooma in i bilden för att läsa namnen i ett stort träd.',
 };
 const REL_NAMES = { parent: 'förälder', child: 'barn', partner: 'partner', sibling: 'syskon' };
@@ -31,7 +33,7 @@ export class Dialogs {
     this.tree = tree;
     this.kinship = kinship;
     this.app = app;
-    this.exportKind = 'ged';   // 'ged', 'json' eller 'png', det som valdes senast
+    this.exportKind = 'ged';   // 'ged', 'json', 'png' eller 'link', det som valdes senast
     this.exportContent = '';   // texten eller bilden som sparas
     this.overlay = document.querySelector('#ov');
     this.element = document.querySelector('#dlg');
@@ -211,7 +213,7 @@ export class Dialogs {
       return;
     }
     const tab = (kind, text) => `<button data-ek="${kind}"${this.exportKind === kind ? ' class="on"' : ''}>${text}</button>`;
-    this.open(`<h2>Exportera trädet</h2><div class="tabs">${tab('ged', 'GEDCOM')}${tab('json', 'Säkerhetskopia (JSON)')}${tab('png', 'Bild')}</div>
+    this.open(`<h2>Exportera trädet</h2><div class="tabs">${tab('ged', 'GEDCOM')}${tab('json', 'Säkerhetskopia (JSON)')}${tab('png', 'Bild')}${this.app.storage.mode === 'db' ? '' : tab('link', 'Dela länk')}</div>
       <p class="hint" id="ehint"></p><textarea id="etxt" readonly></textarea><img id="eimg" alt="Förhandsvisning av hela trädet" hidden>
       <div class="foot"><button class="btn ghost" data-act="close">Stäng</button><button class="btn" id="ecopy" data-act="copy">Kopiera text</button><button class="btn pri" id="esave" data-act="saveexp">Spara som fil</button></div>`);
     this.showExport();
@@ -225,18 +227,42 @@ export class Dialogs {
 
   /** Visar det som ska sparas: text, eller en förhandsvisning av bilden. */
   showExport() {
-    const isImage = this.exportKind === 'png';
+    const isImage = this.exportKind === 'png', isLink = this.exportKind === 'link';
     this.find('#ehint').textContent = EXPORT_HINTS[this.exportKind];
     this.find('#etxt').hidden = isImage;
     this.find('#ecopy').hidden = isImage;
     this.find('#eimg').hidden = true;
     this.find('#esave').disabled = isImage;   // tills bilden är klar
+    this.find('#esave').hidden = isLink;
+    this.find('#ecopy').textContent = isLink ? 'Kopiera länk' : 'Kopiera text';
+    this.find('#ecopy').classList.toggle('pri', isLink);
+    if (isLink) {
+      this.showLink();
+      return;
+    }
     if (isImage) {
       this.showImage();
       return;
     }
     this.exportContent = this.exportKind === 'ged' ? toGedcom(this.tree) : toJSON(this.tree);
     this.find('#etxt').value = this.exportContent;
+  }
+
+  async showLink() {
+    const textarea = this.find('#etxt');
+    textarea.value = '';
+    let link;
+    try {
+      link = await createShareLink(this.tree, this.app.treeName, location.href);
+    } catch {
+      toast('Webbläsaren är för gammal för att skapa en länk');
+      return;
+    }
+    if (!textarea.isConnected || this.exportKind !== 'link') return;   // man har hunnit byta flik
+    textarea.value = link;
+    if (link.length > LONG_LINK) {
+      this.find('#ehint').textContent += ' Trädet är stort, så länken är lång och kan klippas av i vissa program. Prova den själv först, eller skicka en säkerhetskopia som fil.';
+    }
   }
 
   async showImage() {
@@ -268,10 +294,27 @@ export class Dialogs {
 
   copyExport() {
     const textarea = this.find('#etxt');
-    navigator.clipboard.writeText(textarea.value).then(() => toast('Kopierat'), () => {
+    if (!textarea.value) return;
+    this.copy(textarea.value).then(() => toast('Kopierat'), () => {
       textarea.select();
       toast('Markerat – tryck Ctrl/Cmd+C');
     });
+  }
+
+  /**
+   * Kopierar text. En länk kopieras också som en klickbar rubrik, så att den blir kort och snygg i ett mejl.
+   * Program som bara tar emot vanlig text får hela adressen.
+   */
+  async copy(text) {
+    if (this.exportKind !== 'link' || !window.ClipboardItem) return navigator.clipboard.writeText(text);
+    const title = this.app.treeName ? 'Släktträd: ' + this.app.treeName : 'Släktträd i Släktkollen';
+    const html = `<a href="${esc(text)}">${esc(title)}</a>`;
+    const blob = (content, type) => new Blob([content], { type });
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': blob(html, 'text/html'), 'text/plain': blob(text, 'text/plain') })]);
+    } catch {
+      await navigator.clipboard.writeText(text);
+    }
   }
 
   /* ---------- import ---------- */

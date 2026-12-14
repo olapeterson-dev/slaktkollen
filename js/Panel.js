@@ -8,6 +8,7 @@ import { dateProblems } from './checks.js';
 /** Hur trädet sparas, för varje läge i Storage. */
 export const SAVE_HINTS = {
   db: 'Trädet sparas automatiskt och finns kvar på alla dina enheter.',
+  shared: 'Det här trädet kommer från en länk. Ändringar sparas inte förrän du sparar det bland dina träd.',
   local: 'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.',
 };
 

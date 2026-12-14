@@ -19,7 +19,9 @@ export class Storage {
     this.onChange = onChange;
     this.onMessage = onMessage;
     this.getKey = getKey;
-    this.mode = 'loading';   // 'loading', 'local' (localStorage) eller 'db' (databasen på claude.ai)
+    // 'loading', 'local' (localStorage), 'db' (databasen på claude.ai)
+    // eller 'shared' (ett träd från en länk, som visas utan att sparas)
+    this.mode = 'loading';
     this.db = null;
     this.pending = {};       // "samling/id" → den senaste sparningen av posten
     this.saveFailed = false; // sant när webbläsaren inte kan spara trädet
@@ -63,12 +65,12 @@ export class Storage {
 
   loadLocal() {
     if (this.mode !== 'loading') return;
-    this.mode = 'local';
     this.openTree();
   }
 
   /** Läser in trädet som är öppet från localStorage, i stället för det som visas nu. */
   openTree() {
+    this.mode = 'local';
     this.tree.load({});
     let text = null;
     try { text = localStorage.getItem(this.getKey()); } catch { this.saveFailed = true; /* lagringen är avstängd */ }
@@ -81,7 +83,22 @@ export class Storage {
 
   /* ---------- spara ---------- */
 
+  /** Visar ett träd från en länk. Inget sparas förrän keepShared anropas. */
+  showShared(data) {
+    this.mode = 'shared';
+    this.tree.load(data);
+    this.onChange();
+  }
+
+  /** Sparar det delade trädet i webbläsaren, under nyckeln som getKey ger. */
+  keepShared() {
+    this.mode = 'local';
+    this.saveLocal();
+    this.onChange();
+  }
+
   saveLocal() {
+    if (this.mode === 'shared') return;
     try {
       localStorage.setItem(this.getKey(), JSON.stringify(this.tree.toData()));
       this.saveFailed = false;

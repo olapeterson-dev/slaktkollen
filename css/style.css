@@ -685,12 +685,14 @@ button.chip:hover {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 14px;
 }
 
 .tabs button {
-  flex: 1;
+  flex: 1 0 auto;
+  padding: 0 12px;
   min-height: 44px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -837,6 +839,11 @@ button.chip:hover {
   background: transparent;
   color: #fff;
   font-weight: 700;
+}
+
+/* Länken syns bara som en kort bit, den behöver inte läsas */
+#etxt {
+  overflow-wrap: anywhere;
 }
 
 /* Mina träd */
