@@ -17,7 +17,7 @@ for (const [, names, path] of script.matchAll(IMPORT)) {
 }
 
 // Sista raden startar appen. Här lämnar vi i stället ut funktionerna vi vill testa.
-const START = 'render();connect();';
+const START = 'render();storage.connect();';
 if (script.split(START).length !== 2) throw new Error('Hittar inte startraden i index.html');
 const code = '"use strict";' + script.replace(IMPORT, '').replace(START, () => `return {
   setTree(data) { tree.load(data); },

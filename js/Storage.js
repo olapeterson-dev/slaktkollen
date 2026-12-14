@@ -1,0 +1,110 @@
+// Laddar och sparar trädet. Vanligtvis i webbläsarens localStorage, men när appen körs
+// som en sida på claude.ai används databasen där, så att trädet finns på alla enheter.
+
+// Ändra inte nyckeln eller formatet { persons, rels, meta }: då försvinner användarnas sparade träd.
+const STORAGE_KEY = 'slakttradet-v1';
+const COLLECTIONS = ['persons', 'rels', 'meta'];
+const DATABASE_TIMEOUT = 10000;   // millisekunder
+const BATCH_SIZE = 15;            // antal poster som sparas samtidigt i databasen
+
+export class Storage {
+  /**
+   * @param tree      trädet som ska laddas och sparas
+   * @param onChange  anropas när trädet har laddats eller ändrats och behöver ritas om
+   * @param onMessage anropas med (text, millisekunder) när användaren ska få ett meddelande
+   */
+  constructor(tree, { onChange, onMessage }) {
+    this.tree = tree;
+    this.onChange = onChange;
+    this.onMessage = onMessage;
+    this.mode = 'loading';   // 'loading', 'local' (localStorage) eller 'db' (databasen på claude.ai)
+    this.db = null;
+    this.pending = {};       // "samling/id" → den senaste sparningen av posten
+  }
+
+  /* ---------- ladda ---------- */
+
+  /** Laddar trädet. Använder databasen om den finns och svarar i tid, annars localStorage. */
+  async connect() {
+    if (!window.claude || !window.claude.use) {
+      this.loadLocal();
+      return;
+    }
+    const timeout = setTimeout(() => this.loadLocal(), DATABASE_TIMEOUT);
+    let db = null;
+    try { db = await window.claude.use('db'); } catch { /* ingen databas, använd localStorage */ }
+    if (this.mode !== 'loading') return;   // det tog för lång tid, localStorage används redan
+    if (!db) {
+      clearTimeout(timeout);
+      this.loadLocal();
+      return;
+    }
+
+    this.db = db;
+    this.mode = 'db';
+    for (const collection of COLLECTIONS) {
+      // Anropas direkt med det som finns, och sedan varje gång något ändras, även från andra enheter.
+      db.collection(collection).onSnapshot(snapshot => {
+        clearTimeout(timeout);
+        const records = {};
+        snapshot.docs.forEach(doc => { records[doc.id] = doc.data(); });
+        this.tree[collection] = records;
+        this.onChange();
+      }, () => {
+        clearTimeout(timeout);
+        this.onMessage('Kunde inte läsa det sparade trädet');
+      });
+    }
+    this.onChange();
+  }
+
+  loadLocal() {
+    if (this.mode !== 'loading') return;
+    this.mode = 'local';
+    try {
+      const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      if (data && data.persons) this.tree.load(data);
+    } catch { /* går inte att läsa, börja med ett tomt träd */ }
+    this.onChange();
+  }
+
+  /* ---------- spara ---------- */
+
+  saveLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.tree.toData()));
+    } catch { /* lagringen är full eller avstängd */ }
+  }
+
+  /** Sparar en post som redan har ändrats i trädet. record är null när posten har tagits bort. */
+  save(collection, id, record) {
+    if (this.mode !== 'db') {
+      this.saveLocal();
+      return Promise.resolve();
+    }
+    // Ändringar av samma post väntar på varandra, så att den senaste alltid gäller.
+    const path = collection + '/' + id;
+    const previous = this.pending[path] || Promise.resolve();
+    return this.pending[path] = previous
+      .then(() => record ? this.db.doc(path).set(record) : this.db.doc(path).delete())
+      .catch(() => this.onMessage('Kunde inte spara – kontrollera anslutningen'));
+  }
+
+  /** Lägger till och sparar många poster på en gång. items är en lista med [samling, post]. */
+  async saveAll(items) {
+    items.forEach(([collection, record]) => this.tree[collection][record.id] = record);
+    if (this.mode !== 'db') {
+      this.saveLocal();
+      this.onChange();
+      return;
+    }
+    this.onChange();
+    const total = items.length;
+    for (let i = 0; i < total; i += BATCH_SIZE) {
+      const batch = items.slice(i, i + BATCH_SIZE);
+      await Promise.all(batch.map(([collection, record]) => this.tree.write(collection, record.id, record)));
+      this.onMessage('Sparar ' + Math.min(total, i + BATCH_SIZE) + ' av ' + total + '…', 1500);
+    }
+    this.onMessage('Klart – ' + total + ' poster sparade');
+  }
+}

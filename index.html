@@ -45,14 +45,16 @@
 <script type="module">
 import{esc,uid,gen}from'./js/utils.js';
 import{FamilyTree,born,years}from'./js/FamilyTree.js';
+import{Storage}from'./js/Storage.js';
 import{Kinship}from'./js/Kinship.js';
 import{Layout,CARD_WIDTH as CW,CARD_HEIGHT as CH,COUPLE_GAP as CG,MARGIN_X as MX,MARGIN_Y as MY}from'./js/Layout.js';
 import{toGedcom,fromGedcom,toJSON,fromJSON}from'./js/Gedcom.js';
 
 const $=s=>document.querySelector(s);
 
-let fitted=false,segDbg=[];let sel=null,zoom=1,mode='loading',db=null,pos={};
-const tree=new FamilyTree({onSave:save,onWarning:t=>toast(t)});
+let fitted=false,segDbg=[];let sel=null,zoom=1,pos={};
+const tree=new FamilyTree({onSave:(col,id,obj)=>storage.save(col,id,obj),onWarning:t=>toast(t)});
+const storage=new Storage(tree,{onChange:()=>render(),onMessage:(t,ms)=>toast(t,ms)});
 const kin=new Kinship(tree),treeLayout=new Layout(tree);
 // Kortnamn för koden nedan, tills den också har flyttats till egna filer.
 const P=id=>tree.person(id),name=id=>tree.name(id),hay=id=>tree.searchText(id),home=()=>tree.home(),sx=id=>tree.sex(id);
@@ -62,37 +64,6 @@ const aW=id=>kin.parentWord(id),dW=id=>kin.childWord(id),sW=id=>kin.siblingWord(
 function fullName(id){const p=P(id),fs=(p.first||'').split(/\s+/).filter(Boolean),c=(p.call||'').trim().toLowerCase();let hit=false;
   const f=fs.map(w=>{if(c&&!hit&&w.toLowerCase()===c){hit=true;return`<u title="Tilltalsnamn">${esc(w)}</u>`}return esc(w)}).join(' ');
   return(f+(c&&!hit?` "${esc(p.call)}"`:'')+' '+esc(p.last||'')).trim()||'Namnlös'}
-
-/* ---------- lagring ---------- */
-const LS='slakttradet-v1';
-function saveLocal(){try{localStorage.setItem(LS,JSON.stringify(tree.toData()))}catch(e){}}
-function goLocal(){if(mode!=='loading')return;mode='local';try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&j.persons)tree.load(j)}catch(e){}render()}
-const chains={};
-function save(col,id,obj){
-  if(mode!=='db'){saveLocal();return Promise.resolve()}
-  const k=col+'/'+id;
-  return chains[k]=(chains[k]||Promise.resolve()).then(()=>obj?db.doc(k).set(obj):db.doc(k).delete()).catch(()=>toast('Kunde inte spara – kontrollera anslutningen'));
-}
-async function bulk(items){
-  let n=0;const tot=items.length;
-  if(mode!=='db'){items.forEach(([c,o])=>tree[c][o.id]=o);saveLocal();render();return}
-  items.forEach(([c,o])=>tree[c][o.id]=o);render();
-  for(let i=0;i<items.length;i+=15){await Promise.all(items.slice(i,i+15).map(([c,o])=>write(c,o.id,o)));n=Math.min(tot,i+15);toast('Sparar '+n+' av '+tot+'…',1500)}
-  toast('Klart – '+tot+' poster sparade');
-}
-async function connect(){
-  if(!window.claude||!window.claude.use){goLocal();return}
-  const t=setTimeout(goLocal,10000);
-  let d=null;try{d=await window.claude.use('db')}catch(e){}
-  if(mode!=='loading')return;
-  if(!d){clearTimeout(t);goLocal();return}
-  db=d;mode='db';
-  for(const col of['persons','rels','meta']){
-    db.collection(col).onSnapshot(snap=>{clearTimeout(t);const o={};snap.docs.forEach(s=>{o[s.id]=s.data()});tree[col]=o;render()},
-      ()=>{clearTimeout(t);toast('Kunde inte läsa det sparade trädet')});
-  }
-  render();
-}
 
 /* ---------- operationer ---------- */
 function delPerson(id){tree.removePerson(id);if(sel===id)sel=null;render()}
@@ -106,10 +77,10 @@ function render(){
   dims=treeLayout.compute();pos=treeLayout.pos;
   const n=Object.keys(tree.persons).length;
   if(sel&&!P(sel))sel=null;
-  $('#stats').textContent=mode==='loading'?'Laddar…':n?n+(n===1?' person':' personer')+' · '+dims.gens+(dims.gens===1?' generation':' generationer'):'Inga personer än';
-  $('#empty').hidden=!!n||mode==='loading';
+  $('#stats').textContent=storage.mode==='loading'?'Laddar…':n?n+(n===1?' person':' personer')+' · '+dims.gens+(dims.gens===1?' generation':' generationer'):'Inga personer än';
+  $('#empty').hidden=!!n||storage.mode==='loading';
   drawTree();renderPanel();
-  if(!fitted&&n&&mode!=='loading'){fitted=true;setTimeout(fitAll,350)}
+  if(!fitted&&n&&storage.mode!=='loading'){fitted=true;setTimeout(fitAll,350)}
 }
 function drawTree(){
   const{W,H}=dims,h=home();
@@ -177,11 +148,11 @@ function relWord(type,x){const l=x.r?.label||'';let w;
 function relRow(x,type){const p=P(x.id),w=relWord(type,x);
   return`<div class="rel"><button class="go" data-go="${esc(x.id)}">${esc(name(x.id))}<small>${esc(years(p))}</small></button>
   ${x.r?`<button class="chip" data-lab="${esc(x.r.id)}" title="Ändra typ av koppling">${esc(w)}</button><button class="x" data-un="${esc(x.r.id)}" aria-label="Ta bort koppling">×</button>`:`<span class="chip" title="Räknas ut från gemensamma föräldrar">${esc(w)}</span><span style="width:36px"></span>`}</div>`}
-function helpHtml(){const modeTxt=mode==='db'?'Trädet sparas automatiskt och finns kvar på alla dina enheter.':'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.';
+function helpHtml(){const modeTxt=storage.mode==='db'?'Trädet sparas automatiskt och finns kvar på alla dina enheter.':'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.';
   return`<h2>Så funkar det</h2><p>Klicka på ett kort i trädet för att se personen, ändra kopplingar och lägga till förälder, syskon, partner eller barn.</p><p>Klicka på bakgrunden för att stänga panelen igen. Dra i bakgrunden för att flytta runt, och använd − och + för att zooma. <b>Visa allt</b> visar hela trädet.</p><p>Tips: välj dig själv och klicka på <b>Markera som jag</b>, så visar varje kort hur personen är släkt med dig.</p><p class="hint">${modeTxt}</p><div class="foot"><button class="btn pri" data-act="close">Okej</button></div>`}
 function renderPanel(){
   const el=$('#panel');$('main').classList.toggle('nosel',!sel);
-  const modeTxt=mode==='db'?'Trädet sparas automatiskt och finns kvar på alla dina enheter.':mode==='local'?'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.':'';
+  const modeTxt=storage.mode==='db'?'Trädet sparas automatiskt och finns kvar på alla dina enheter.':storage.mode==='local'?'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.':'';
   if(!sel){const n=Object.keys(tree.persons).length;
     el.innerHTML=n?`<h2>Välj en person</h2><p class="meta">Klicka på ett kort i trädet för att se detaljer, namnge kopplingar och lägga till föräldrar, syskon, partner eller barn.</p><p class="meta">Dra i bakgrunden för att flytta runt i trädet. Tips: markera dig själv som <b>Jag</b> så visar varje kort hur personen är släkt med dig.</p><p class="mode">${modeTxt}</p>`
       :`<h2>Så funkar det</h2><p class="meta">1. Lägg till en första person.<br>2. Välj personen och klicka på + Förälder, + Syskon, + Partner eller + Barn.<br>3. Ge kopplingarna namn, till exempel gift, sambo, adoptiv eller styv.<br>4. Använd Släktskap för att se hur två personer är släkt.</p><p class="mode">${modeTxt}</p>`;return}
@@ -333,7 +304,7 @@ async function doImport(){
   if(f)txt=await f.text();if(!txt){toast('Välj en fil eller klistra in text');return}
   let items;try{items=/^\s*[{[]/.test(txt)?fromJSON(txt):fromGedcom(txt)}catch(e){toast('Kunde inte läsa filen');return}
   const n=items.filter(x=>x[0]==='persons').length;if(!n){toast('Hittade inga personer i filen');return}
-  close();fitted=false;await bulk(items);toast(n+' personer importerade');
+  close();fitted=false;await storage.saveAll(items);toast(n+' personer importerade');
 }
 function sample(){const t=Date.now();let k=0;const items=[],id={};
   const pp=[['karl','Karl','Andersson','m','1925-03-02','Ystad','2001-11-20'],['greta','Greta','Andersson','f','1928-07-14','Lund','2015-01-09'],['nils','Nils','Nilsson','m','1898','Lund','1970'],['hilda','Hilda','Nilsson','f','1901','Dalby','1985'],
@@ -346,7 +317,7 @@ function sample(){const t=Date.now();let k=0;const items=[],id={};
   R('partner','lars','eva','gift');R('partner','anna','per','sambo');
   for(const c of['johan','sara'])for(const p of['lars','eva'])R('parent',p,c,'');
   R('parent','anna','elin','');R('parent','per','elin','adoptiv');R('parent','johan','maja','');
-  bulk(items);setTimeout(()=>{sel=id.lars;render();fitAll()},50);toast('Exempelsläkten Andersson är tillagd – den går att ta bort under Importera');
+  storage.saveAll(items);setTimeout(()=>{sel=id.lars;render();fitAll()},50);toast('Exempelsläkten Andersson är tillagd – den går att ta bort under Importera');
 }
 
 /* ---------- händelser ---------- */
@@ -418,7 +389,7 @@ cv.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||e.button!==0||
 window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>5){dragMoved=true;cv.classList.add('drag')}if(dragMoved){cv.scrollLeft=drag.l-dx;cv.scrollTop=drag.t-dy}});
 window.addEventListener('pointerup',()=>{drag=null;cv.classList.remove('drag');setTimeout(()=>dragMoved=false,0)});
 
-render();connect();
+render();storage.connect();
 </script>
 </body>
 </html>
