@@ -1,0 +1,219 @@
+// Dialogrutan och de flesta av dess innehåll: person, namn på koppling, släktskap,
+// export, import, hjälp och frågor. Dialogen för att lägga till släktingar finns i AddDialog.js.
+//
+// Knapparna har data-act med namnet på det som ska hända. Klicken tas emot där appen startas.
+
+import { esc, gen } from './utils.js';
+import { years } from './FamilyTree.js';
+import { toGedcom, fromGedcom, toJSON, fromJSON } from './Gedcom.js';
+import { SAVE_HINTS } from './Panel.js';
+import { labelFields, personFields, readLabel, readPerson, toggleOwnLabel } from './forms.js';
+import { toast } from './toast.js';
+
+const CANCEL = '<button class="btn ghost" data-act="close">Avbryt</button>';
+const REL_NAMES = { parent: 'förälder', child: 'barn', partner: 'partner', sibling: 'syskon' };
+
+export class Dialogs {
+  /**
+   * @param app det dialogerna behöver från appen: selected (vald person), render(), select(id),
+   *            importItems(poster) och storage
+   */
+  constructor(tree, kinship, app) {
+    this.tree = tree;
+    this.kinship = kinship;
+    this.app = app;
+    this.exportKind = 'ged';   // 'ged' eller 'json', det som valdes senast
+    this.overlay = document.querySelector('#ov');
+    this.element = document.querySelector('#dlg');
+    this.element.addEventListener('change', e => {
+      if (e.target.id === 'flab') toggleOwnLabel(this.element);
+      if (e.target.id === 'ka' || e.target.id === 'kb') this.showKinship();
+    });
+  }
+
+  /* ---------- rutan ---------- */
+
+  get isOpen() {
+    return !this.overlay.hidden;
+  }
+  find(selector) {
+    return this.element.querySelector(selector);
+  }
+  open(html) {
+    this.element.innerHTML = html;
+    this.overlay.hidden = false;
+    this.find('input:not([type=checkbox]),select,textarea,button')?.focus();
+  }
+  close() {
+    this.overlay.hidden = true;
+    this.element.innerHTML = '';
+  }
+
+  /** Markerar en av flera knappar som vald, t.ex. [data-tab]. */
+  markButton(selector, isActive) {
+    this.element.querySelectorAll(selector).forEach(button => button.classList.toggle('on', isActive(button)));
+  }
+
+  /** En fråga där action är det som händer om man svarar ja. */
+  confirm(title, text, action, id, yes) {
+    this.open(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="foot">${CANCEL}<button class="btn pri" data-act="${action}" data-id="${esc(id || '')}">${esc(yes)}</button></div>`);
+  }
+
+  openHelp() {
+    this.open(`<h2>Så funkar det</h2><p>Klicka på ett kort i trädet för att se personen, ändra kopplingar och lägga till förälder, syskon, partner eller barn.</p><p>Klicka på bakgrunden för att stänga panelen igen. Dra i bakgrunden för att flytta runt, och använd − och + för att zooma. <b>Visa allt</b> visar hela trädet.</p><p>Tips: välj dig själv och klicka på <b>Markera som jag</b>, så visar varje kort hur personen är släkt med dig.</p><p class="hint">${SAVE_HINTS[this.app.storage.mode] || SAVE_HINTS.local}</p><div class="foot"><button class="btn pri" data-act="close">Okej</button></div>`);
+  }
+
+  /* ---------- ny person och redigera person ---------- */
+
+  /** Utan id skapas en ny person. */
+  openPerson(id) {
+    const person = id ? this.tree.person(id) : {};
+    this.open(`<h2>${id ? 'Redigera person' : 'Ny person'}</h2>${personFields(person, { withNotes: true })}<div class="foot">${CANCEL}<button class="btn pri" data-act="savep" data-id="${esc(id || '')}">Spara</button></div>`);
+  }
+
+  savePerson(id) {
+    const fields = readPerson(this.element);
+    if (!fields.first && !fields.last) {
+      toast('Skriv minst ett namn');
+      return;
+    }
+    if (id) {
+      this.tree.write('persons', id, { ...this.tree.person(id), ...fields });
+      this.close();
+      this.app.render();
+    } else {
+      const newId = this.tree.addPerson(fields);
+      this.close();
+      this.app.select(newId);
+    }
+  }
+
+  /* ---------- namn på en koppling ---------- */
+
+  openLabel(relId) {
+    const r = this.tree.rels[relId], { selected } = this.app;
+    if (!r) return;
+    const type = r.type === 'parent' ? (r.b === selected ? 'parent' : 'child') : r.type;
+    const other = r.a === selected ? r.b : r.a;
+    this.open(`<h2>${esc(this.tree.name(other))}</h2><p class="hint" style="margin:-6px 0 14px">Vad för slags ${REL_NAMES[type]} är det?</p><div class="grid2">${labelFields(type, r.label)}</div>
+      <div class="foot">${CANCEL}<button class="btn pri" data-act="savelab" data-id="${esc(relId)}">Spara</button></div>`);
+  }
+
+  saveLabel(relId) {
+    const r = this.tree.rels[relId];
+    if (r) this.tree.write('rels', r.id, { ...r, label: readLabel(this.element) });
+    this.close();
+    this.app.render();
+  }
+
+  /* ---------- hur är de släkt? ---------- */
+
+  openKinship() {
+    const { tree } = this, { selected } = this.app;
+    const ids = Object.keys(tree.persons).sort((a, b) => tree.name(a).localeCompare(tree.name(b), 'sv'));
+    if (ids.length < 2) {
+      toast('Lägg till minst två personer först');
+      return;
+    }
+    const a = tree.home() || selected || ids[0];
+    const b = selected && selected !== a ? selected : ids.find(id => id !== a);
+    const options = chosen => ids.map(id => {
+      const lived = years(tree.person(id));
+      return `<option value="${esc(id)}"${id === chosen ? ' selected' : ''}>${esc(tree.name(id))}${lived ? ' (' + esc(lived) + ')' : ''}</option>`;
+    }).join('');
+    this.open(`<h2>Hur är de släkt?</h2><div class="grid2"><label>Person A<select id="ka">${options(a)}</select></label><label>Person B<select id="kb">${options(b)}</select></label></div>
+      <div class="res" id="kres"></div><div class="foot"><button class="btn ghost" data-act="swap">Byt plats</button><button class="btn pri" data-act="close">Klar</button></div>`);
+    this.showKinship();
+  }
+
+  showKinship() {
+    const a = this.find('#ka').value, b = this.find('#kb').value;
+    const nameOf = id => esc(this.tree.name(id)), relation = this.kinship.kinship(a, b);
+    let html;
+    if (relation) {
+      const { term, path } = relation;
+      const via = path && path.length > 2 ? `<small>Via: ${path.map(nameOf).join(' → ')}</small>` : '';
+      html = `<b>${nameOf(b)} är ${esc(gen(this.tree.name(a)))} ${esc(term)}</b>${via}`;
+    } else {
+      html = `<b>Ingen koppling hittad</b><small>${nameOf(a)} och ${nameOf(b)} hänger inte ihop via föräldrar, barn eller partner i trädet ännu.</small>`;
+    }
+    this.find('#kres').innerHTML = html;
+  }
+
+  swapKinship() {
+    const a = this.find('#ka'), b = this.find('#kb');
+    [a.value, b.value] = [b.value, a.value];
+    this.showKinship();
+  }
+
+  /* ---------- export ---------- */
+
+  openExport() {
+    if (!Object.keys(this.tree.persons).length) {
+      toast('Trädet är tomt');
+      return;
+    }
+    const tab = (kind, text) => `<button data-ek="${kind}"${this.exportKind === kind ? ' class="on"' : ''}>${text}</button>`;
+    this.open(`<h2>Exportera trädet</h2><div class="tabs">${tab('ged', 'GEDCOM')}${tab('json', 'Säkerhetskopia (JSON)')}</div>
+      <p class="hint" id="ehint"></p><textarea id="etxt" readonly></textarea>
+      <div class="foot"><button class="btn ghost" data-act="close">Stäng</button><button class="btn pri" data-act="copy">Kopiera</button></div>`);
+    this.showExport();
+  }
+
+  setExportKind(kind) {
+    this.exportKind = kind;
+    this.markButton('[data-ek]', button => button.dataset.ek === kind);
+    this.showExport();
+  }
+
+  showExport() {
+    const isGedcom = this.exportKind === 'ged';
+    this.find('#etxt').value = isGedcom ? toGedcom(this.tree) : toJSON(this.tree);
+    this.find('#ehint').textContent = isGedcom
+      ? 'GEDCOM är standardformatet för släktforskning. Kopiera texten, spara den som en fil som slutar på .ged och importera den i t.ex. MyHeritage, Geni eller Ancestry.'
+      : 'Spara texten som en .json-fil. Den kan läsas in här igen med alla kopplingar och namn kvar.';
+  }
+
+  copyExport() {
+    const textarea = this.find('#etxt');
+    navigator.clipboard.writeText(textarea.value).then(() => toast('Kopierat'), () => {
+      textarea.select();
+      toast('Markerat – tryck Ctrl/Cmd+C');
+    });
+  }
+
+  /* ---------- import ---------- */
+
+  openImport() {
+    this.open(`<h2>Importera</h2><p class="hint" style="margin-top:0">Välj en GEDCOM-fil (.ged) från en annan tjänst eller en säkerhetskopia (.json). Personerna läggs till i trädet du redan har.</p>
+      <label style="margin-top:12px">Fil<input type="file" id="ifile" accept=".ged,.json,.txt"></label>
+      <label style="margin-top:12px">…eller klistra in texten<textarea id="itxt" placeholder="0 HEAD …"></textarea></label>
+      <div class="foot"><button class="btn ghost" data-act="wipe" style="margin-right:auto;color:var(--acc)">Rensa hela trädet</button>${CANCEL}<button class="btn pri" data-act="doimp">Importera</button></div>`);
+  }
+
+  async runImport() {
+    const file = this.find('#ifile').files[0];
+    let text = this.find('#itxt').value.trim();
+    if (file) text = await file.text();
+    if (!text) {
+      toast('Välj en fil eller klistra in text');
+      return;
+    }
+    let items;
+    try {
+      const isJSON = /^\s*[{[]/.test(text);
+      items = isJSON ? fromJSON(text) : fromGedcom(text);
+    } catch {
+      toast('Kunde inte läsa filen');
+      return;
+    }
+    const count = items.filter(([collection]) => collection === 'persons').length;
+    if (!count) {
+      toast('Hittade inga personer i filen');
+      return;
+    }
+    this.close();
+    await this.app.importItems(items);
+    toast(count + ' personer importerade');
+  }
+}

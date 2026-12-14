@@ -1,40 +1,31 @@
-// Den kod som testas: filerna i js/ och det som fortfarande ligger kvar i index.html.
-// Koden i index.html körs utan webbläsare, på samma sätt som originalet i original.js.
-import { readFileSync } from 'node:fs';
+// Kopplar ihop appens delar för testerna, med samma funktioner som originalet i original.js.
+import { FamilyTree } from '../../js/FamilyTree.js';
+import { Kinship } from '../../js/Kinship.js';
+import { Layout } from '../../js/Layout.js';
+import { Renderer } from '../../js/Renderer.js';
+import { toGedcom, fromGedcom, fromJSON } from '../../js/Gedcom.js';
 import { fakeBrowser } from './original.js';
 
-const root = new URL('../../', import.meta.url);
-const script = readFileSync(new URL('index.html', root), 'utf8').match(/<script type="module">([\s\S]*?)<\/script>/)[1];
-
-// Hämta det som index.html importerar, så att vi kan skicka in det som vanliga variabler.
-const IMPORT = /^import\s*\{([^}]*)\}\s*from\s*'([^']+)';$/gm;
-const imported = {};
-for (const [, names, path] of script.matchAll(IMPORT)) {
-  const module = await import(new URL(path, root));
-  for (const item of names.split(',')) {
-    const [name, alias = name] = item.trim().split(' as ');
-    imported[alias] = module[name];
-  }
-}
-
-// Sista raden startar appen. Här lämnar vi i stället ut funktionerna vi vill testa.
-const START = 'render();storage.connect();';
-if (script.split(START).length !== 2) throw new Error('Hittar inte startraden i index.html');
-const code = '"use strict";' + script.replace(IMPORT, '').replace(START, () => `return {
-  setTree(data) { tree.load(data); },
-  getTree: () => tree.toData(),
-  layout: () => ({ dims: treeLayout.compute(), pos: treeLayout.pos }),
-  parents, children, partners, siblings, ancestors, addRel, kinship, blood: (a, b) => kin.blood(a, b), toGed: () => toGedcom(tree), fromGed: fromGedcom, fromJSON,
-  draw(selected) { renderer.update(selected); return { lines: $('#lines').innerHTML, cards: $('#cards').innerHTML }; },
-};`);
-
-/** Startar appen med det givna trädet. */
 export function createApp(data) {
-  const browser = fakeBrowser();
-  // Modulerna i js/ letar efter sidan bland de globala variablerna.
-  Object.assign(globalThis, { document: browser.document, window: browser.window });
-  const variables = { ...browser, ...imported };
-  const app = new Function(...Object.keys(variables), code)(...Object.values(variables));
-  app.setTree(structuredClone(data));
-  return app;
+  const tree = new FamilyTree(), kinship = new Kinship(tree), layout = new Layout(tree);
+  tree.load(structuredClone(data));
+  return {
+    getTree: () => tree.toData(),
+    siblings: id => tree.siblings(id),
+    partners: id => tree.partners(id),
+    addRel: (...args) => tree.addRel(...args),
+    blood: (a, b) => kinship.blood(a, b),
+    kinship: (a, b) => kinship.kinship(a, b),
+    layout: () => ({ dims: layout.compute(), pos: layout.pos }),
+    toGed: () => toGedcom(tree),
+    fromGed: fromGedcom,
+    fromJSON,
+    draw(selected) {
+      const browser = fakeBrowser();
+      Object.assign(globalThis, { document: browser.document, window: browser.window });
+      const renderer = new Renderer(tree, kinship, layout);
+      renderer.update(selected);
+      return { lines: renderer.svg.innerHTML, cards: renderer.cards.innerHTML };
+    },
+  };
 }

@@ -160,7 +160,12 @@ export class FamilyTree {
       if (r.a === id || r.b === id) this.write('rels', r.id, null);
     }
     this.write('persons', id, null);
-    if (this.home() === id) this.write('meta', 'settings', { id: 'settings', home: '' });
+  }
+
+  /** Tar bort alla personer och kopplingar. */
+  clear() {
+    for (const id of Object.keys(this.rels)) this.write('rels', id, null);
+    for (const id of Object.keys(this.persons)) this.write('persons', id, null);
   }
 
   /** Kopplar ihop två personer. Gör ingenting om kopplingen redan finns. */

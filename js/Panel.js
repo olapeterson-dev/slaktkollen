@@ -1,0 +1,138 @@
+// Sidopanelen som visar den valda personen och dess släktingar.
+
+import { esc } from './utils.js';
+import { born, years } from './FamilyTree.js';
+
+/** Hur trädet sparas, för varje läge i Storage. */
+export const SAVE_HINTS = {
+  db: 'Trädet sparas automatiskt och finns kvar på alla dina enheter.',
+  local: 'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.',
+};
+
+const QUICK_ADD = [
+  ['parent', 'Förälder'], ['sibling', 'Syskon'], ['partner', 'Partner'], ['child', 'Barn'],
+  ['grand', 'Mor-/farförälder'], ['aunt', 'Moster/faster/<wbr>morbror/farbror'], ['cousin', 'Kusin'], ['grandchild', 'Barnbarn'],
+];
+
+/** Vanliga namn på kopplingar. De syns redan i släktskapsordet och behöver inte skrivas ut igen. */
+const STANDARD_LABELS = [
+  '', 'biologisk', 'adoptiv', 'styv', 'foster', 'halvsyskon', 'styvsyskon', 'fostersyskon', 'syskon', 'helsyskon',
+  'gift', 'sambo', 'särbo', 'förlovad', 'skild', 'partner',
+];
+const MAX_OTHER_RELATIVES = 40;
+
+/** Första delen av ordet, t.ex. "styv" för "styvsyskon". */
+const prefixOf = label => ['adoptiv', 'styv', 'foster', 'halv'].find(p => (label || '').toLowerCase().startsWith(p)) || '';
+
+export class Panel {
+  constructor(tree, kinship) {
+    this.tree = tree;
+    this.kinship = kinship;
+    this.element = document.querySelector('#panel');
+    this.main = document.querySelector('main');
+  }
+
+  /** selected är id för den valda personen, eller null. mode är läget i Storage. */
+  render(selected, mode) {
+    this.main.classList.toggle('nosel', !selected);   // döljer panelen när ingen är vald
+    const hint = `<p class="mode">${SAVE_HINTS[mode] || ''}</p>`;
+    if (selected) this.element.innerHTML = this.personHtml(selected) + hint;
+    else this.element.innerHTML = this.introHtml() + hint;
+  }
+
+  introHtml() {
+    if (Object.keys(this.tree.persons).length) {
+      return `<h2>Välj en person</h2><p class="meta">Klicka på ett kort i trädet för att se detaljer, namnge kopplingar och lägga till föräldrar, syskon, partner eller barn.</p><p class="meta">Dra i bakgrunden för att flytta runt i trädet. Tips: markera dig själv som <b>Jag</b> så visar varje kort hur personen är släkt med dig.</p>`;
+    }
+    return `<h2>Så funkar det</h2><p class="meta">1. Lägg till en första person.<br>2. Välj personen och klicka på + Förälder, + Syskon, + Partner eller + Barn.<br>3. Ge kopplingarna namn, till exempel gift, sambo, adoptiv eller styv.<br>4. Använd Släktskap för att se hur två personer är släkt.</p>`;
+  }
+
+  personHtml(id) {
+    const { tree } = this, p = tree.person(id), home = tree.home(), siblings = tree.siblings(id);
+    const relation = home && home !== id ? this.kinship.kinship(home, id) : null;
+    const dateAndPlace = (date, place) => [date, place].filter(Boolean).join(', ');
+    const info = [];
+    if (p.birth || p.birthPlace) info.push('Född ' + dateAndPlace(p.birth, p.birthPlace));
+    if (p.death || p.deathPlace) info.push('Död ' + dateAndPlace(p.death, p.deathPlace));
+
+    let relationText = '';
+    if (home === id) relationText = '<span class="kin">Det här är du</span>';
+    else if (relation) relationText = `<span class="kin">Din ${esc(relation.term)}</span>`;
+
+    const moveButtons = `<div class="row" style="margin-top:8px"><button class="btn ghost" data-act="mvl" style="flex:1">◀ Flytta vänster</button><button class="btn ghost" data-act="mvr" style="flex:1">Flytta höger ▶</button></div>`;
+
+    return `<h2>${this.fullNameHtml(id)}</h2>${born(p) ? `<p class="meta" style="margin-top:4px">född ${esc(born(p))}</p>` : ''}
+      ${info.length ? `<p class="meta">${info.map(esc).join('<br>')}</p>` : ''}
+      ${relationText}
+      ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
+      <div class="row"><button class="btn pri" data-add="parent">+ Lägg till släkting</button><button class="btn" data-act="edit">Redigera</button>${home === id ? '' : '<button class="btn ghost" data-act="me">Markera som jag</button>'}</div>
+      <div class="sec"><h3>Lägg till snabbt</h3><div class="adds" style="margin-top:0">${QUICK_ADD.map(([type, text]) => `<button class="btn" data-add="${type}">+ ${text}</button>`).join('')}</div></div>
+      ${this.sectionHtml('Föräldrar', tree.parents(id), 'parent')}
+      ${this.sectionHtml('Partner', tree.partners(id), 'partner')}
+      ${this.sectionHtml('Syskon', siblings, 'sibling')}${siblings.length ? moveButtons : ''}
+      ${this.sectionHtml('Barn', tree.children(id), 'child')}
+      ${this.otherRelativesHtml(id)}
+      <button class="danger" data-act="del">Ta bort ${esc(tree.name(id))}</button>
+      `;
+  }
+
+  /** Hela namnet med tilltalsnamnet understruket, t.ex. "Karl <u>Johan</u> Holm". */
+  fullNameHtml(id) {
+    const p = this.tree.person(id), call = (p.call || '').trim().toLowerCase();
+    let found = false;
+    const first = (p.first || '').split(/\s+/).filter(Boolean).map(word => {
+      if (!call || found || word.toLowerCase() !== call) return esc(word);
+      found = true;
+      return `<u title="Tilltalsnamn">${esc(word)}</u>`;
+    }).join(' ');
+    const nickname = call && !found ? ` "${esc(p.call)}"` : '';   // tilltalsnamnet är inget av förnamnen
+    return (first + nickname + ' ' + esc(p.last || '')).trim() || 'Namnlös';
+  }
+
+  sectionHtml(title, relatives, type) {
+    const rows = relatives.map(x => this.relativeHtml(x, type)).join('') || '<div class="none">Ingen tillagd</div>';
+    return `<div class="sec"><h3>${title}<button data-add="${type}">+ Lägg till</button></h3>${rows}</div>`;
+  }
+
+  /** En rad för en nära släkting. Kopplingen går att ändra och ta bort om den finns i trädet (r). */
+  relativeHtml({ id, r, kind }, type) {
+    const word = esc(this.relativeWord(type, { id, r, kind }));
+    const link = r
+      ? `<button class="chip" data-lab="${esc(r.id)}" title="Ändra typ av koppling">${word}</button><button class="x" data-un="${esc(r.id)}" aria-label="Ta bort koppling">×</button>`
+      : `<span class="chip" title="Räknas ut från gemensamma föräldrar">${word}</span><span style="width:36px"></span>`;
+    return `<div class="rel">${this.goButtonHtml(id)}
+      ${link}</div>`;
+  }
+
+  goButtonHtml(id) {
+    return `<button class="go" data-go="${esc(id)}">${esc(this.tree.name(id))}<small>${esc(years(this.tree.person(id)))}</small></button>`;
+  }
+
+  /** Vad släktingen är, t.ex. "adoptivfar" eller "mor · gudförälder" om kopplingen har ett eget namn. */
+  relativeWord(type, { id, r, kind }) {
+    const { kinship } = this, label = r?.label || '';
+    let word;
+    if (type === 'parent') word = prefixOf(label) + kinship.parentWord(id);
+    else if (type === 'child') word = prefixOf(label) + kinship.childWord(id);
+    else if (type === 'partner') word = kinship.partnerWord(r, id);
+    else word = (kind === 'halvsyskon' ? 'halv' : prefixOf(label)) + kinship.siblingWord(id);
+    return STANDARD_LABELS.includes(label.toLowerCase()) ? word : word + ' · ' + label;
+  }
+
+  /** Släktingar som inte redan står i någon av listorna, de närmaste först. */
+  otherRelativesHtml(id) {
+    const { tree } = this;
+    const close = [...tree.parents(id), ...tree.children(id), ...tree.partners(id), ...tree.siblings(id)];
+    const listed = new Set([id, ...close.map(x => x.id)]);
+    const distance = relation => relation.path?.length || 0;
+    const others = Object.keys(tree.persons)
+      .filter(other => !listed.has(other))
+      .map(other => ({ id: other, relation: this.kinship.kinship(id, other) }))
+      .filter(x => x.relation)
+      .sort((a, b) => distance(a.relation) - distance(b.relation) || tree.name(a.id).localeCompare(tree.name(b.id), 'sv'))
+      .slice(0, MAX_OTHER_RELATIVES);
+    const rows = others.map(x => `<div class="rel">${this.goButtonHtml(x.id)}<span class="chip">${esc(x.relation.term)}</span><span style="width:36px"></span></div>`).join('');
+    return `<div class="sec"><h3>Övrig släkt</h3>${rows || '<div class="none">Mor- och farföräldrar, kusiner, mostrar och andra släktingar visas här automatiskt.</div>'}
+      </div>`;
+  }
+}
