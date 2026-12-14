@@ -44,30 +44,53 @@ test('datum skrivs i GEDCOM-format', () => {
   }
 });
 
-// Testerna nedan beskriver begränsningar som appen har i dag, inte hur det borde vara.
-test('känd begränsning: kopplingar som GEDCOM-importen förenklar', () => {
-  const tree = buildTree([['a', 'm'], ['b', 'f'], ['barn', 'm'], ['c', 'm'], ['d', 'f'], ['barn2', 'f'], ['e', 'm'], ['f', 'm']], [
-    ['partner', 'a', 'b', 'sambo'], ['parent', 'a', 'barn', 'adoptiv'], ['parent', 'b', 'barn', 'adoptiv'],
-    ['parent', 'c', 'barn2'], ['parent', 'd', 'barn2'], ['sibling', 'e', 'f'],
+test('alla sorters kopplingar finns kvar efter GEDCOM', () => {
+  const tree = buildTree([
+    ['far', 'm'], ['mor', 'f'], ['styvfar', 'm'], ['barn', 'm'], ['barn2', 'f'], ['e', 'm'], ['f', 'x'], ['g', 'f'], ['h', 'f'],
+  ], [
+    ['partner', 'mor', 'styvfar', 'sambo'],
+    ['parent', 'far', 'barn'], ['parent', 'mor', 'barn', 'adoptiv'], ['parent', 'styvfar', 'barn', 'styv'],
+    ['parent', 'mor', 'barn2', 'gudmor'], ['parent', 'styvfar', 'barn2', 'foster'],
+    ['sibling', 'e', 'barn', 'halvsyskon'], ['sibling', 'f', 'e'],
+    ['partner', 'e', 'g', 'förlovad'], ['partner', 'g', 'h', 'särbo'], ['partner', 'f', 'h', 'egen sort'],
   ]);
-  const rels = comparable(viaGedcom(tree)).rels;
-  assert.ok(rels.includes('partner 0 1 partner'), 'sambo blir partner');
-  assert.ok(rels.includes('parent 0 2 '), 'adoptiv försvinner');
-  assert.ok(rels.includes('partner 3 4 partner'), 'föräldrar som inte är ett par blir partner');
-  assert.ok(!rels.some(r => r.startsWith('sibling')), 'syskon utan föräldrar tappar kopplingen');
+  assert.deepEqual(comparable(viaGedcom(tree)).rels, comparable(tree).rels);
 });
 
-test('känd begränsning: bara första raden i anteckningar importeras', () => {
-  const tree = buildTree([['a', 'm', { notes: 'rad ett\nrad två' }]], []);
-  assert.equal(comparable(viaGedcom(tree)).persons[0].notes, 'rad ett');
+test('alla testträd har samma kopplingar efter GEDCOM', () => {
+  for (const [name, tree] of allTrees()) assert.deepEqual(comparable(viaGedcom(tree)).rels, comparable(tree).rels, name);
 });
 
-test('export och import är exakt samma som i originalet', () => {
+test('anteckningar med flera rader följer med', () => {
+  const notes = 'rad ett\n  indragen rad\n\n0 HEAD är ingen post';
+  const tree = buildTree([['a', 'm', { notes }]], []);
+  assert.equal(comparable(viaGedcom(tree)).persons[0].notes, notes);
+});
+
+test('filer från andra program: PEDI, _FREL, CONC och familjer utan vigsel', () => {
+  const items = createApp(buildTree([], [])).fromGed([
+    '0 @P1@ INDI', '1 NAME Far /X/', '1 NOTE En lång', '2 CONC  text', '2 CONT ny rad', '0 @P2@ INDI', '1 NAME Mor /X/',
+    '0 @C1@ INDI', '1 NAME Ett /X/', '1 FAMC @F1@', '2 PEDI adopted', '0 @C2@ INDI', '1 NAME Två /X/', '1 FAMC @F1@', '2 PEDI birth',
+    '0 @C3@ INDI', '1 NAME Tre /X/', '0 @F1@ FAM', '1 HUSB @P1@', '1 WIFE @P2@',
+    '1 CHIL @C1@', '1 CHIL @C2@', '1 CHIL @C3@', '2 _FREL Step', '2 _MREL Natural',
+  ].join('\r\n'));
+  const { persons, rels } = comparable(toTree(items));
+  assert.equal(persons[0].notes, 'En lång text\nny rad');
+  assert.deepEqual(rels, [
+    'parent 0 2 adoptiv', 'parent 0 3 ', 'parent 0 4 styv', 'parent 1 2 adoptiv', 'parent 1 3 ', 'parent 1 4 ', 'partner 0 1 partner',
+  ]);
+});
+
+test('standardraderna i exporten är samma som i originalet, bara de extra fälten är nya', () => {
   for (const [name, tree] of allTrees()) {
-    const now = createApp(tree), original = createOriginal(tree), ged = original.toGed();
-    assert.equal(now.toGed(), ged, name);
-    assert.deepEqual(comparable(toTree(now.fromGed(ged))), comparable(toTree(original.fromGed(ged))), name);
-    const json = JSON.stringify({ persons: tree.persons, rels: tree.rels });
-    assert.deepEqual(comparable(toTree(now.fromJSON(json))), comparable(toTree(original.fromJSON(json))), name);
+    const standard = createApp(tree).toGed().split('\n').filter(line => !/^1 ASSO |^2 RELA |^\d _/.test(line));
+    assert.deepEqual(standard, createOriginal(tree).toGed().split('\n'), name);
+  }
+});
+
+test('import av filer utan de extra fälten är samma som i originalet', () => {
+  for (const [name, tree] of allTrees()) {
+    const original = createOriginal(tree), ged = original.toGed().replace(/\n2 PEDI .*/g, '');
+    assert.deepEqual(comparable(toTree(createApp(tree).fromGed(ged))), comparable(toTree(original.fromGed(ged))), name);
   }
 });

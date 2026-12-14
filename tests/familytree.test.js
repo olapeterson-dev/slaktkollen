@@ -29,8 +29,15 @@ test('samma koppling läggs bara till en gång, även åt andra hållet', () => 
 test('varning när någon skulle bli förälder till sin egen förfader', () => {
   const { tree, saved, warnings } = createTree();
   tree.addRel('parent', 'jag', 'farfar', '');
-  assert.deepEqual(warnings, ['farfar Test kan inte vara förälder till sin egen förfader']);
+  assert.deepEqual(warnings, ['jag Test kan inte vara förälder till sin egen förfader']);
   assert.equal(saved.length, 0);
+});
+
+test('parentProblem säger varför någon inte kan bli förälder', () => {
+  const { tree } = createTree();
+  assert.equal(tree.parentProblem('jag', 'farfar'), 'jag Test kan inte vara förälder till sin egen förfader');
+  assert.equal(tree.parentProblem('jag', 'jag'), 'jag Test kan inte vara förälder till sig själv');
+  assert.equal(tree.parentProblem('farfar', 'jag'), null);
 });
 
 test('när en person tas bort försvinner också kopplingarna', () => {

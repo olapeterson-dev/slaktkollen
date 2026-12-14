@@ -4,8 +4,13 @@
 // Importen ändrar inte trädet. Den returnerar en lista med [samling, post], t.ex.
 // ['persons', {…}] och ['rels', {…}], som sedan kan sparas. Alla poster får nya id:n.
 //
-// GEDCOM rymmer inte allt i appen. Vid import försvinner bl.a. sambo, adoptiv och
-// syskon utan föräldrar. Säkerhetskopian i JSON behåller alla personer och kopplingar.
+// GEDCOM har inte fält för allt i appen. Det som saknas skrivs i egna fält, som enligt
+// standarden ska börja med _ och som andra program hoppar över:
+//   _FREL, _MREL  kopplingen till fadern/modern, t.ex. Adopted eller Step (används av flera program)
+//   _REL          namnet på en partnerkoppling som inte är gift eller skild, t.ex. sambo
+//   _NOREL        föräldrarna har barn ihop men är inte partner
+//   _SIBL         syskon som är kopplade direkt, utan gemensamma föräldrar
+// Vem som är "jag", egen syskonordning och könet Annat följer inte med i GEDCOM.
 
 import { uid } from './utils.js';
 import { born } from './FamilyTree.js';
@@ -39,6 +44,25 @@ function fromGedcomDate(date) {
   return text.replace(/^(ABT|ABOUT|EST|CAL)\s+/, 'ca ').replace(/^BEF\s+/, 'före ').replace(/^AFT\s+/, 'efter ');
 }
 
+/* ---------- kopplingen mellan barn och förälder ---------- */
+
+const PARENT_LABELS = { adoptiv: 'Adopted', styv: 'Step', foster: 'Foster' };
+/** Värden i andra program som betyder en vanlig eller okänd förälder. */
+const PLAIN_PARENT = ['', 'natural', 'birth', 'biological', 'unknown', 'private'];
+
+const isPlainLabel = label => !label || label === 'biologisk';
+
+/** "adoptiv" blir "Adopted". Egna namn, t.ex. "gudförälder", skrivs som de är. */
+const toParentRelation = label => isPlainLabel(label) ? 'Natural' : PARENT_LABELS[label] || label;
+
+/** Motsatsen till toParentRelation. */
+function fromParentRelation(value = '') {
+  const text = value.toLowerCase();
+  if (PLAIN_PARENT.includes(text)) return '';
+  const known = Object.keys(PARENT_LABELS).find(label => PARENT_LABELS[label].toLowerCase() === text);
+  return known || value;
+}
+
 /* ---------- export ---------- */
 
 /** Trädet som en säkerhetskopia. */
@@ -61,7 +85,10 @@ export function toGedcom(tree) {
   }
 
   const lines = ['0 HEAD', '1 SOUR Slaktkollen', '1 GEDC', '2 VERS 5.5.1', '2 FORM LINEAGE-LINKED', '1 CHAR UTF-8'];
-  for (const id of ids) lines.push(...personLines(tree, id, personRef[id], asChild[id] || [], asParent[id] || []));
+  for (const id of ids) {
+    lines.push(...personLines(tree, id, personRef[id], asChild[id] || [], asParent[id] || []));
+    lines.push(...siblingLines(tree, id, personRef));
+  }
   for (const family of families) lines.push(...familyLines(tree, family, personRef));
   lines.push('0 TRLR');
   return lines.join('\n');
@@ -76,11 +103,13 @@ function collectFamilies(tree, ids) {
     }
   }
   for (const id of ids) {
-    const parents = tree.parents(id).map(x => x.id).slice(0, 2);
-    if (!parents.length) continue;
-    const key = keyOf(parents);
-    if (!families.has(key)) families.set(key, { parents, children: [] });
-    families.get(key).children.push(id);
+    // En familj har högst två föräldrar. Har barnet fler, t.ex. en styvförälder, får det flera familjer.
+    const all = tree.parents(id).map(x => x.id);
+    for (let i = 0; i < all.length; i += 2) {
+      const parents = all.slice(i, i + 2), key = keyOf(parents);
+      if (!families.has(key)) families.set(key, { parents, children: [] });
+      families.get(key).children.push(id);
+    }
   }
   const list = [...families.values()];
   list.forEach((family, i) => family.ref = '@F' + (i + 1) + '@');
@@ -116,6 +145,13 @@ function personLines(tree, id, ref, asChild, asParent) {
   return lines;
 }
 
+/** Syskon som är kopplade direkt. ASSO är standardens fält för en koppling mellan två personer. */
+function siblingLines(tree, id, personRef) {
+  return tree.linkedSiblings(id).filter(x => x.r.a === id).flatMap(({ id: sibling, r }) => [
+    '1 ASSO ' + personRef[sibling], '2 RELA ' + (r.label || 'syskon'), '2 _SIBL ' + r.label,
+  ]);
+}
+
 function familyLines(tree, family, personRef) {
   const lines = [`0 ${family.ref} FAM`], [a, b] = family.parents;
   const [husband, wife] = tree.sex(a) === 'f' || tree.sex(b) === 'm' ? [b, a] : [a, b];
@@ -124,7 +160,16 @@ function familyLines(tree, family, personRef) {
   const label = family.rel?.label;
   if (label === 'gift' || label === 'skild') lines.push('1 MARR');
   if (label === 'skild') lines.push('1 DIV');
-  family.children.forEach(c => lines.push('1 CHIL ' + personRef[c]));
+  if (family.rel && label !== 'gift' && label !== 'skild') lines.push('1 _REL ' + label);
+  if (!family.rel && husband && wife) lines.push('1 _NOREL');
+
+  for (const child of family.children) {
+    lines.push('1 CHIL ' + personRef[child]);
+    const labelTo = parent => tree.parents(child).find(x => x.id === parent)?.r.label;
+    if ([husband, wife].every(parent => isPlainLabel(labelTo(parent)))) continue;
+    if (husband) lines.push('2 _FREL ' + toParentRelation(labelTo(husband)));
+    if (wife) lines.push('2 _MREL ' + toParentRelation(labelTo(wife)));
+  }
   return lines;
 }
 
@@ -154,29 +199,52 @@ export function fromGedcom(text) {
     items.push(['persons', person]);
   }
 
-  const seen = new Set();
-  for (const record of records.filter(r => r.tag === 'FAM')) {
-    const has = tag => record.items.some(x => x.tag === tag);
-    const parents = record.items.filter(x => x.tag === 'HUSB' || x.tag === 'WIFE').map(x => newId[x.value]).filter(Boolean);
-    if (parents.length === 2) {
-      const label = has('DIV') ? 'skild' : has('MARR') ? 'gift' : 'partner';
-      items.push(['rels', { id: uid(), type: 'partner', a: parents[0], b: parents[1], label }]);
-    }
-    for (const child of record.items.filter(x => x.tag === 'CHIL').map(x => newId[x.value])) {
+  const addRel = (type, a, b, label) => items.push(['rels', { id: uid(), type, a, b, label }]);
+
+  const byRef = new Map(records.map(r => [r.ref, r]));
+  const seen = new Set();   // ett barn kan finnas i flera familjer med samma förälder
+  for (const family of records.filter(r => r.tag === 'FAM')) {
+    const parents = family.items.filter(x => (x.tag === 'HUSB' || x.tag === 'WIFE') && newId[x.value])
+      .map(x => ({ id: newId[x.value], relationTag: x.tag === 'HUSB' ? '_FREL' : '_MREL' }));
+    const isCouple = parents.length === 2 && !family.items.some(x => x.tag === '_NOREL');
+    if (isCouple) addRel('partner', parents[0].id, parents[1].id, partnerLabel(family));
+
+    for (const item of family.items.filter(x => x.tag === 'CHIL' && newId[x.value])) {
+      const child = newId[item.value];
       for (const parent of parents) {
-        const key = parent + '>' + child;
-        if (!child || seen.has(key)) continue;
+        const key = parent.id + '>' + child;
+        if (seen.has(key)) continue;
         seen.add(key);
-        items.push(['rels', { id: uid(), type: 'parent', a: parent, b: child, label: '' }]);
+        const relation = item.sub[parent.relationTag] ?? pedigree(byRef.get(item.value), family.ref);
+        addRel('parent', parent.id, child, fromParentRelation(relation));
       }
+    }
+  }
+
+  for (const record of records.filter(r => r.tag === 'INDI')) {
+    for (const { tag, value, sub } of record.items) {
+      if (tag === 'ASSO' && '_SIBL' in sub && newId[value]) addRel('sibling', newId[record.ref], newId[value], sub._SIBL);
     }
   }
   return items;
 }
 
+/** Namnet på kopplingen mellan föräldrarna i en familj. */
+function partnerLabel(family) {
+  const item = tag => family.items.find(x => x.tag === tag);
+  if (item('_REL')) return item('_REL').value;
+  return item('DIV') ? 'skild' : item('MARR') ? 'gift' : 'partner';
+}
+
+/** Standardens fält för barnets koppling till en familj: adopted, foster eller birth. Gäller båda föräldrarna. */
+function pedigree(child, familyRef) {
+  return child.items.find(x => x.tag === 'FAMC' && x.value === familyRef)?.sub.PEDI;
+}
+
 /**
  * Delar upp GEDCOM-text i poster: { ref: '@I1@', tag: 'INDI', items: [{ tag, value, sub }] }.
  * items är raderna på nivå 1 och sub är raderna på nivå 2 under dem. Djupare nivåer läses inte.
+ * Lång text är uppdelad: CONT fortsätter på en ny rad och CONC på samma rad.
  */
 function parseRecords(text) {
   const records = {};
@@ -192,6 +260,8 @@ function parseRecords(text) {
     } else if (level === 1 && record) {
       item = { tag, value, sub: {} };
       record.items.push(item);
+    } else if (level === 2 && item && (tag === 'CONT' || tag === 'CONC')) {
+      item.value += (tag === 'CONT' ? '\n' : '') + (m[4] || '');
     } else if (level === 2 && item && !(tag in item.sub)) {
       item.sub[tag] = value;
     }

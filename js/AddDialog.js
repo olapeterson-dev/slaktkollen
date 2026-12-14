@@ -205,7 +205,7 @@ export class AddDialog {
   /* ---------- spara ---------- */
 
   save(type) {
-    const { tree } = this, { selected } = this.app;
+    const { tree } = this;
     let id;
     if (!this.find('#tNew').hidden) {
       const fields = readPerson(this.dialogs.element);
@@ -222,41 +222,43 @@ export class AddDialog {
       id = this.picked;
     }
 
-    const { via, checkedParents } = this, label = readLabel(this.dialogs.element);
-    const addParents = (parents, parentLabel) => parents.forEach(p => tree.addRel('parent', p, id, parentLabel));
-    switch (type) {
-      case 'parent':
-        tree.addRel('parent', id, selected, label);
-        break;
-      case 'child':
-        addParents([selected, ...checkedParents], label);
-        break;
-      case 'partner':
-        tree.addRel('partner', selected, id, label);
-        break;
-      case 'sibling':
-        // Syskonet får samma slags koppling till föräldrarna som den valda personen har.
-        for (const p of checkedParents) {
-          tree.addRel('parent', p, id, tree.parents(selected).find(x => x.id === p)?.r.label || '');
-        }
-        if (!checkedParents.length) tree.addRel('sibling', selected, id, label);
-        break;
-      case 'grand':
-        tree.addRel('parent', id, via, '');
-        break;
-      case 'aunt': {
-        const grandparents = tree.parents(via).map(p => p.id);
-        if (grandparents.length) addParents(grandparents, '');
-        else tree.addRel('sibling', via, id, '');
-        break;
+    const relations = this.relationsFor(type, id);
+    // Kontrollera allt innan något sparas. Vid problem är dialogen kvar, så att man kan välja om.
+    for (const [relType, a, b] of relations) {
+      const problem = relType === 'parent' && tree.parentProblem(a, b);
+      if (problem) {
+        toast(problem);
+        return;
       }
-      case 'cousin':
-      case 'grandchild':
-        addParents([via, ...checkedParents], '');
-        break;
     }
+    relations.forEach(relation => tree.addRel(...relation));
     this.dialogs.close();
     this.app.render();
     toast(tree.name(id) + ' tillagd');
+  }
+
+  /** Kopplingarna som behövs för att id ska bli rätt sorts släkting: [typ, a, b, namn på kopplingen]. */
+  relationsFor(type, id) {
+    const { tree, via, checkedParents } = this, { selected } = this.app, label = readLabel(this.dialogs.element);
+    const childOf = (parents, parentLabel) => parents.map(p => ['parent', p, id, parentLabel]);
+    switch (type) {
+      case 'parent': return [['parent', id, selected, label]];
+      case 'child': return childOf([selected, ...checkedParents], label);
+      case 'partner': return [['partner', selected, id, label]];
+      case 'sibling': {
+        if (!checkedParents.length) return [['sibling', selected, id, label]];
+        // Syskonet får samma slags koppling till föräldrarna som den valda personen har.
+        const labelOf = p => tree.parents(selected).find(x => x.id === p)?.r.label || '';
+        return checkedParents.map(p => ['parent', p, id, labelOf(p)]);
+      }
+      case 'grand': return [['parent', id, via, '']];
+      case 'aunt': {
+        const grandparents = tree.parents(via).map(p => p.id);
+        return grandparents.length ? childOf(grandparents, '') : [['sibling', via, id, '']];
+      }
+      case 'cousin':
+      case 'grandchild': return childOf([via, ...checkedParents], '');
+      default: return [];
+    }
   }
 }

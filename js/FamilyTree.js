@@ -168,13 +168,21 @@ export class FamilyTree {
     for (const id of Object.keys(this.persons)) this.write('persons', id, null);
   }
 
+  /** Varför parent inte kan bli förälder till child, som en text att visa. Null om det går bra. */
+  parentProblem(parent, child) {
+    this.reindex();
+    if (parent === child) return this.name(parent) + ' kan inte vara förälder till sig själv';
+    if (this.ancestors(parent).has(child)) return this.name(parent) + ' kan inte vara förälder till sin egen förfader';
+    return null;
+  }
+
   /** Kopplar ihop två personer. Gör ingenting om kopplingen redan finns. */
   addRel(type, a, b, label) {
     if (!a || !b || a === b) return;
     if (type === 'parent') {
-      this.reindex();
-      if (this.ancestors(a).has(b)) {
-        this.onWarning(this.name(b) + ' kan inte vara förälder till sin egen förfader');
+      const problem = this.parentProblem(a, b);
+      if (problem) {
+        this.onWarning(problem);
         return;
       }
     }
