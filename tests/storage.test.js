@@ -84,7 +84,12 @@ test('en full eller avstängd localStorage stoppar inte appen', async () => {
   localStorage.setItem = () => { throw new Error('full'); };
   const { tree, storage } = start();
   await storage.connect();
+  assert.equal(storage.saveFailed, false);
   assert.equal(tree.name(tree.addPerson({ first: 'Anna' })), 'Anna');
+  assert.equal(storage.saveFailed, true);   // då visar sidan en varning
+  localStorage.setItem = () => {};
+  tree.addPerson({ first: 'Bo' });
+  assert.equal(storage.saveFailed, false);
 });
 
 test('på claude.ai används databasen i stället för localStorage', async () => {

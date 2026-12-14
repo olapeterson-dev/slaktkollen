@@ -4,7 +4,7 @@ import { esc } from './utils.js';
 
 /* ---------- person ---------- */
 
-const PERSON_FIELDS = ['first', 'call', 'last', 'birthName', 'sex', 'birth', 'birthPlace', 'death', 'deathPlace', 'notes'];
+const PERSON_FIELDS = ['first', 'call', 'last', 'birthName', 'sex', 'birth', 'birthPlace', 'death', 'deathPlace', 'occupation', 'notes'];
 const SEXES = [['', 'Okänt'], ['f', 'Kvinna'], ['m', 'Man'], ['x', 'Annat']];
 
 /** Fält för en person, ifyllda med uppgifterna i p. */
@@ -17,7 +17,7 @@ export function personFields(p, { withNotes = false } = {}) {
     <label>Efternamn<input id="f_last" value="${esc(p.last)}" autocomplete="off"></label>
     <label>Efternamn vid födseln<input id="f_birthName" value="${esc(p.birthName)}" autocomplete="off" placeholder="Om det har ändrats"></label>
     <label>Kön<select id="f_sex">${options}</select></label>
-    <span></span>
+    <label>Yrke<input id="f_occupation" value="${esc(p.occupation)}" autocomplete="off" placeholder="T.ex. snickare"></label>
     <label>Född (datum eller år)<input id="f_birth" value="${esc(p.birth)}" placeholder="1952-04-18"></label>
     <label>Födelseort<input id="f_birthPlace" value="${esc(p.birthPlace)}"></label>
     <label>Död<input id="f_death" value="${esc(p.death)}" placeholder="Lämna tomt om levande"></label>

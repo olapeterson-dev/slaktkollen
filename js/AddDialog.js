@@ -3,6 +3,7 @@
 
 import { esc, gen } from './utils.js';
 import { years } from './FamilyTree.js';
+import { findDuplicate, newDateProblems } from './checks.js';
 import { labelFields, personFields, readLabel, readPerson } from './forms.js';
 import { previewRelations } from './relationPreview.js';
 import { toast } from './toast.js';
@@ -17,6 +18,7 @@ const SEX_BUTTONS = {
   child: [['f', 'Dotter'], ['m', 'Son'], ['', 'Vet inte']],
 };
 const MAX_MATCHES = 60;
+const NEW_ID = 'ny';   // står för den nya personen tills den sparas och får ett riktigt id
 
 export class AddDialog {
   /** app ska ha selected (den valda personen) och render(). */
@@ -167,8 +169,9 @@ export class AddDialog {
   showPreview() {
     const box = this.find('#prev');
     if (!box) return;
+    this.dialogs.hideWarning();
     const isNew = !this.find('#tNew').hidden;
-    const person = isNew ? { id: 'ny', sex: this.find('#f_sex').value } : this.tree.person(this.picked);
+    const person = isNew ? { id: NEW_ID, sex: this.find('#f_sex').value } : this.tree.person(this.picked);
     const rows = person ? previewRelations(this.tree, person, this.relationsFor(this.type, person.id), this.app.selected) : [];
     const bold = text => text ? `<b>${esc(text)}</b>` : '';
     box.hidden = !rows.length;
@@ -232,37 +235,59 @@ export class AddDialog {
 
   /* ---------- spara ---------- */
 
-  save(type) {
-    const { tree } = this;
-    let id;
-    if (!this.find('#tNew').hidden) {
-      const fields = readPerson(this.dialogs.element);
-      if (!fields.first && !fields.last) {
-        toast('Skriv minst ett namn');
-        return;
-      }
-      id = tree.addPerson(fields);
-    } else {
-      if (!this.picked) {
-        toast('Välj en person i listan');
-        return;
-      }
-      id = this.picked;
+  /**
+   * @param type    sorts släkting
+   * @param same    en person som redan finns, när användaren har svarat att det är samma
+   * @param checked 'duplicate' när frågan om dubbletter är besvarad, 'all' när man vill spara ändå
+   */
+  save({ type, same, checked }) {
+    const { tree, dialogs } = this, button = `data-act="saveadd" data-type="${esc(type)}"`;
+    const fields = this.find('#tNew').hidden ? null : readPerson(dialogs.element);
+    if (fields && !fields.first && !fields.last) {
+      toast('Skriv minst ett namn');
+      return;
+    }
+    if (!fields && !this.picked) {
+      toast('Välj en person i listan');
+      return;
     }
 
-    const relations = this.relationsFor(type, id);
-    // Kontrollera allt innan något sparas. Vid problem är dialogen kvar, så att man kan välja om.
-    for (const [relType, a, b] of relations) {
-      const problem = relType === 'parent' && tree.parentProblem(a, b);
-      if (problem) {
-        toast(problem);
+    // Kontrollera allt innan något sparas. Vid problem är dialogen kvar, så att man kan ändra.
+    if (fields && !same && !checked) {
+      const duplicate = findDuplicate(tree, fields, id => id !== this.app.selected && !this.parentProblem(this.relationsFor(type, id)));
+      if (duplicate) {
+        dialogs.askDuplicate(duplicate, button);
         return;
       }
     }
-    relations.forEach(relation => tree.addRel(...relation));
-    this.dialogs.close();
+    const existing = fields ? same : this.picked;
+    const relations = this.relationsFor(type, existing || NEW_ID), problem = this.parentProblem(relations);
+    if (problem) {
+      toast(problem);
+      return;
+    }
+    const person = existing ? tree.filledIn(existing, fields || {}) : { ...fields, id: NEW_ID };
+    const dateProblems = checked === 'all' ? [] : newDateProblems(tree, person, relations);
+    if (dateProblems.length) {
+      dialogs.askDates(dateProblems, button, same);
+      return;
+    }
+
+    if (same) tree.write('persons', same, person);
+    const id = existing || tree.addPerson(fields);
+    this.relationsFor(type, id).forEach(relation => tree.addRel(...relation));
+    dialogs.close();
     this.app.render();
     toast(tree.name(id) + ' tillagd');
+  }
+
+  /** Varför kopplingarna inte går att lägga till, eller null. */
+  parentProblem(relations) {
+    for (const [type, a, b] of relations) {
+      const problem = type === 'parent' && this.tree.parentProblem(a, b);
+      if (problem) return problem;
+    }
+    return null;
   }
 
   /** Kopplingarna som behövs för att id ska bli rätt sorts släkting: [typ, a, b, namn på kopplingen]. */

@@ -4,7 +4,7 @@ import { createApp } from './helpers/app.js';
 import { createOriginal } from './helpers/original.js';
 import { allTrees, buildTree, oddFamily, simpleFamily } from './helpers/trees.js';
 
-const FIELDS = ['first', 'call', 'last', 'birthName', 'sex', 'birth', 'birthPlace', 'death', 'deathPlace', 'notes'];
+const FIELDS = ['first', 'call', 'last', 'birthName', 'sex', 'birth', 'birthPlace', 'death', 'deathPlace', 'occupation', 'notes'];
 
 /** Importerade poster blir ett träd, precis som när appen sparar dem. */
 function toTree(items) {
@@ -65,6 +65,13 @@ test('anteckningar med flera rader följer med', () => {
   const notes = 'rad ett\n  indragen rad\n\n0 HEAD är ingen post';
   const tree = buildTree([['a', 'm', { notes }]], []);
   assert.equal(comparable(viaGedcom(tree)).persons[0].notes, notes);
+});
+
+test('yrke följer med, och flera yrken från andra program blir en lista', () => {
+  const tree = buildTree([['a', 'm', { occupation: 'Snickare' }]], []);
+  assert.equal(comparable(viaGedcom(tree)).persons[0].occupation, 'Snickare');
+  const [[, person]] = createApp(tree).fromGed('0 @I1@ INDI\n1 NAME A /B/\n1 OCCU Dräng\n2 DATE 1880\n1 OCCU Bonde');
+  assert.equal(person.occupation, 'Dräng, Bonde');
 });
 
 test('filer från andra program: PEDI, _FREL, CONC och familjer utan vigsel', () => {

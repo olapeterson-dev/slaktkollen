@@ -20,6 +20,7 @@ export class Storage {
     this.mode = 'loading';   // 'loading', 'local' (localStorage) eller 'db' (databasen på claude.ai)
     this.db = null;
     this.pending = {};       // "samling/id" → den senaste sparningen av posten
+    this.saveFailed = false; // sant när webbläsaren inte kan spara trädet
   }
 
   /* ---------- ladda ---------- */
@@ -61,8 +62,10 @@ export class Storage {
   loadLocal() {
     if (this.mode !== 'loading') return;
     this.mode = 'local';
+    let text = null;
+    try { text = localStorage.getItem(STORAGE_KEY); } catch { this.saveFailed = true; /* lagringen är avstängd */ }
     try {
-      const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      const data = JSON.parse(text || 'null');
       if (data && data.persons) this.tree.load(data);
     } catch { /* går inte att läsa, börja med ett tomt träd */ }
     this.onChange();
@@ -73,7 +76,10 @@ export class Storage {
   saveLocal() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.tree.toData()));
-    } catch { /* lagringen är full eller avstängd */ }
+      this.saveFailed = false;
+    } catch {
+      this.saveFailed = true;   // lagringen är full eller avstängd, sidan visar en varning
+    }
   }
 
   /** Sparar en post som redan har ändrats i trädet. record är null när posten har tagits bort. */

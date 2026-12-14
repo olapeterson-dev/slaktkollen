@@ -825,6 +825,49 @@ button.chip:hover {
   border-radius: 10px;
   z-index: 60;
   font-size: 15px;
+  max-width: calc(100vw - 24px);
+}
+
+#toast button {
+  margin: -4px -8px -4px 14px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #fff8;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Varningar i dialoger och i panelen */
+.warn {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--acc);
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.warn ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+/* Raden under sidhuvudet: trädet sparas inte, eller dags för säkerhetskopia */
+#notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px clamp(16px,2.5vw,28px);
+  border-bottom: 2px solid var(--acc);
+  background: var(--bg);
+  font-size: 15px;
+}
+
+#notice p {
+  flex: 1 1 320px;
+  margin: 0;
 }
 
 @media(max-width:520px) {

@@ -60,7 +60,9 @@ test('alla släktskap är exakt samma som i originalet', () => {
       const before = original.siblings(a);
       assert.deepEqual(now.siblings(a).slice(0, before.length), before, name);
       for (const b of ids) {
-        if (name !== 'udda kopplingar') assert.deepEqual(now.kinship(a, b), original.kinship(a, b), `${name}: ${a}, ${b}`);
+        // Originalet hittade inte släkt via syskon utan inlagda föräldrar, se siblings.test.js.
+        if (name === 'udda kopplingar') continue;
+        assert.deepEqual(now.kinship(a, b), original.kinship(a, b), `${name}: ${a}, ${b}`);
         assert.deepEqual(now.blood(a, b), original.blood(a, b), `${name}: ${a}, ${b}`);
       }
     }

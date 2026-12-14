@@ -20,6 +20,9 @@ export const years = person => {
 const FULL_SIBLINGS = ['syskon', 'helsyskon', 'biologisk'];
 const PARTIAL_SIBLINGS = ['halvsyskon', 'styvsyskon', 'fostersyskon'];
 
+/** Sant för hel- och halvsyskon, men inte för t.ex. styvsyskon. */
+export const isBloodSibling = kind => FULL_SIBLINGS.includes(kind) || kind === 'halvsyskon';
+
 /**
  * Vad mitt syskons syskon är för mig. Ett helsyskons halvsyskon är också mitt halvsyskon.
  * Null om det inte går att veta, t.ex. för ett halvsyskons halvsyskon eller ett eget namn på kopplingen.
@@ -65,6 +68,36 @@ export class FamilyTree {
     return this.onSave(collection, id, record);
   }
 
+  /** En kopia av trädet med en person och några kopplingar till, för att prova något innan det sparas. */
+  copyWith(person, relations) {
+    const copy = new FamilyTree();
+    copy.load({ persons: { ...this.persons, [person.id]: person }, rels: { ...this.rels }, meta: this.meta });
+    relations.forEach(relation => copy.addRel(...relation));
+    copy.reindex();
+    return copy;
+  }
+
+  /** Hur trädet ser ut just nu, så att det går att ångra med restore. */
+  snapshot() {
+    return { persons: { ...this.persons }, rels: { ...this.rels } };
+  }
+
+  /**
+   * Lägger tillbaka det som har tagits bort sedan snapshot, på samma plats i ordningen som förut.
+   * Ger det som lades tillbaka som en lista med [samling, post], som behöver sparas.
+   */
+  restore(before) {
+    const items = [];
+    for (const collection of ['persons', 'rels']) {
+      const now = this[collection];
+      for (const [id, record] of Object.entries(before[collection])) {
+        if (!now[id]) items.push([collection, record]);
+      }
+      this[collection] = { ...before[collection], ...now };
+    }
+    return items;
+  }
+
   /* ---------- personer ---------- */
 
   person(id) {
@@ -102,6 +135,8 @@ export class FamilyTree {
    */
   reindex() {
     this.index = { parents: {}, children: {}, partners: {}, siblings: {} };
+    this.foundSiblings = new Map();   // svaren från siblings(), så att de inte räknas ut flera gånger
+    this.hasLinkedSiblings = false;
     const add = (kind, from, id, r) => (this.index[kind][from] ||= []).push({ id, r });
     for (const r of Object.values(this.rels)) {
       if (!this.person(r.a) || !this.person(r.b)) continue;
@@ -112,6 +147,7 @@ export class FamilyTree {
         add('partners', r.a, r.b, r);
         add('partners', r.b, r.a, r);
       } else if (r.type === 'sibling') {
+        this.hasLinkedSiblings = true;
         add('siblings', r.a, r.b, r);
         add('siblings', r.b, r.a, r);
       }
@@ -130,6 +166,11 @@ export class FamilyTree {
    * Ger { id, kind, r }, där r bara finns för syskon som kopplats direkt.
    */
   siblings(id) {
+    if (!this.foundSiblings.has(id)) this.foundSiblings.set(id, this.findSiblings(id));
+    return this.foundSiblings.get(id);
+  }
+
+  findSiblings(id) {
     const found = new Map(this.closeSiblings(id).map(s => [s.id, s]));
     const queue = [...found.values()];
     while (queue.length) {
@@ -186,6 +227,15 @@ export class FamilyTree {
     };
     this.write('persons', person.id, person);
     return person.id;
+  }
+
+  /** Personens uppgifter, där det som saknas har fyllts i från fields. Ändrar inte trädet. */
+  filledIn(id, fields) {
+    const person = { ...this.person(id) };
+    for (const [field, value] of Object.entries(fields)) {
+      if (value && !person[field]) person[field] = value;
+    }
+    return person;
   }
 
   /** Tar bort en person och alla dess kopplingar. */

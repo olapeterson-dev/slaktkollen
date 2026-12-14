@@ -9,18 +9,26 @@ import { Renderer } from './Renderer.js';
 import { Panel } from './Panel.js';
 import { Dialogs } from './Dialogs.js';
 import { AddDialog } from './AddDialog.js';
+import { BackupReminder } from './BackupReminder.js';
 import { createSampleFamily } from './sampleFamily.js';
 import { toast } from './toast.js';
 
 const MAX_SEARCH_HITS = 8;
+const UNDO_TIME = 10000;             // millisekunder
+const MIN_PERSONS_FOR_REMINDER = 3;  // påminn inte om kopia av ett nästan tomt träd
 
 class App {
   constructor() {
     this.selected = null;   // id för den valda personen
     this.fitted = false;    // sant när trädet har zoomats så att allt syns
+    this.undoState = null;  // trädet före den senaste borttagningen
+    this.backup = new BackupReminder();
 
     this.tree = new FamilyTree({
-      onSave: (collection, id, record) => this.storage.save(collection, id, record),
+      onSave: (collection, id, record) => {
+        this.backup.treeChanged();
+        return this.storage.save(collection, id, record);
+      },
       onWarning: toast,
     });
     this.storage = new Storage(this.tree, { onChange: () => this.render(), onMessage: toast });
@@ -33,6 +41,7 @@ class App {
 
     this.stats = document.querySelector('#stats');
     this.empty = document.querySelector('#empty');
+    this.notice = document.querySelector('#notice');
     this.searchInput = document.querySelector('#q');
     this.searchHits = document.querySelector('#hits');
     this.fileInput = document.querySelector('#openfile');
@@ -50,7 +59,10 @@ class App {
     });
     this.fileInput.addEventListener('change', () => this.openFile());
     this.render();
-    this.storage.connect();
+    this.storage.connect().then(() => {
+      // Träd från innan påminnelsen fanns: börja räkna nu.
+      if (!this.backup.isKnown && Object.keys(this.tree.persons).length) this.backup.treeChanged();
+    });
   }
 
   /* ---------- visa ---------- */
@@ -64,12 +76,27 @@ class App {
     const count = Object.keys(this.tree.persons).length, loading = this.storage.mode === 'loading';
     this.stats.textContent = loading ? 'Laddar…' : this.statsText(count, this.renderer.dims.gens);
     this.empty.hidden = count > 0 || loading;
+    this.renderNotice(count);
 
     // Första gången det finns något att visa: zooma så att hela trädet syns.
     if (!this.fitted && count && !loading) {
       this.fitted = true;
       setTimeout(() => this.renderer.fitAll(), 350);
     }
+  }
+
+  /** Raden under sidhuvudet: en varning om trädet inte sparas, eller en påminnelse om säkerhetskopia. */
+  renderNotice(count) {
+    const { mode, saveFailed } = this.storage, isLocal = mode === 'local';
+    const saveButton = '<button class="btn pri" data-act="backup">Spara säkerhetskopia</button>';
+    let html = '';
+    if (isLocal && saveFailed) {
+      html = `<p><b>Trädet sparas inte.</b> Webbläsarens lagring är full eller avstängd. Spara en säkerhetskopia innan du stänger sidan, annars försvinner dina ändringar.</p>${count ? saveButton : ''}`;
+    } else if (isLocal && this.backup.isDue && count >= MIN_PERSONS_FOR_REMINDER) {
+      html = `<p><b>Dags för en säkerhetskopia?</b> Trädet finns bara i den här webbläsaren, och du har ändringar som inte är sparade i någon fil.</p>${saveButton}<button class="btn ghost" data-act="snooze">Påminn mig senare</button>`;
+    }
+    this.notice.hidden = !html;
+    if (this.noticeHtml !== html) this.notice.innerHTML = this.noticeHtml = html;
   }
 
   statsText(count, generations) {
@@ -149,12 +176,23 @@ class App {
       me: () => this.markAsHome(),
       mvl: () => this.moveSibling(-1),
       mvr: () => this.moveSibling(1),
-      del: () => dialogs.confirm('Ta bort person?', `${tree.name(this.selected)} och alla kopplingar till personen tas bort. Det går inte att ångra.`, 'delp', this.selected, 'Ta bort'),
+      del: () => dialogs.confirm('Ta bort person?', `${tree.name(this.selected)} och alla kopplingar till personen tas bort.`, 'delp', this.selected, 'Ta bort'),
+
+      // meddelanden
+      undo: () => this.undo(),
+      backup: () => {
+        dialogs.exportKind = 'json';
+        dialogs.openExport();
+      },
+      snooze: () => {
+        this.backup.snooze();
+        this.render();
+      },
 
       // dialogerna
       close: () => dialogs.close(),
-      savep: ({ id }) => dialogs.savePerson(id),
-      saveadd: ({ type }) => addDialog.save(type),
+      savep: answers => dialogs.savePerson(answers),
+      saveadd: answers => addDialog.save(answers),
       savelab: ({ id }) => dialogs.saveLabel(id),
       swap: () => dialogs.swapKinship(),
       copy: () => dialogs.copyExport(),
@@ -199,22 +237,42 @@ class App {
   }
 
   unlink(relId) {
-    this.tree.write('rels', relId, null);
-    this.dialogs.close();
-    this.render();
+    this.remove('Kopplingen är borttagen', () => this.tree.write('rels', relId, null));
   }
 
   removePerson(id) {
-    this.dialogs.close();
-    this.tree.removePerson(id);
-    this.render();
+    this.remove(this.tree.name(id) + ' är borttagen', () => this.tree.removePerson(id));
   }
 
   clearTree() {
+    this.remove('Trädet är rensat', () => this.tree.clear());
+  }
+
+  /** Tar bort något genom att köra change, och visar ett meddelande där man kan ångra. */
+  remove(message, change) {
+    this.undoState = { before: this.tree.snapshot(), selected: this.selected };
     this.dialogs.close();
-    this.tree.clear();
+    change();
     this.render();
-    toast('Trädet är rensat');
+    toast(message, UNDO_TIME, { text: 'Ångra', act: 'undo' });
+  }
+
+  /** Lägger tillbaka det som togs bort senast. */
+  undo() {
+    if (!this.undoState) return;
+    const { before, selected } = this.undoState;
+    this.undoState = null;
+    const items = this.tree.restore(before);
+    this.backup.treeChanged();
+    this.selected = selected;
+    this.storage.saveAll(items);
+    toast('Ångrat');
+  }
+
+  /** Anropas när användaren har sparat trädet som en fil. */
+  backupSaved() {
+    this.backup.backupSaved();
+    this.render();
   }
 
   /** Flyttar den valda personen ett steg bland sina syskon: -1 åt vänster, 1 åt höger. */
@@ -239,6 +297,7 @@ class App {
   /** Lägger till importerade poster och zoomar sedan så att allt syns. */
   async importItems(items) {
     this.fitted = false;
+    this.backup.treeChanged();
     await this.storage.saveAll(items);
   }
 

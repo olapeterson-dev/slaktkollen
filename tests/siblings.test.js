@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FamilyTree } from '../js/FamilyTree.js';
+import { Kinship } from '../js/Kinship.js';
 import { previewRelations } from '../js/relationPreview.js';
 import { buildTree, simpleFamily } from './helpers/trees.js';
 
@@ -49,4 +50,26 @@ test('förhandsvisningen ändrar inte trädet, och visar bara det som är nytt f
   const data = simpleFamily(), tree = load(data), before = structuredClone(tree.toData());
   assert.deepEqual(previewRelations(tree, tree.person('kusin'), [['partner', 'farfar', 'farmor', 'gift']], 'jag'), []);
   assert.deepEqual(tree.toData(), before);
+});
+
+test('släkt via syskon utan inlagda föräldrar', () => {
+  const tree = load(buildTree(
+    [['anna', 'f'], ['bo', 'm'], ['eva', 'f'], ['boFru', 'f'], ['annasSon', 'm'], ['evasDotter', 'f'], ['annasSonson', 'm'], ['evasDotterson', 'm'], ['styv', 'm'], ['styvsSon', 'm']],
+    [['sibling', 'anna', 'bo'], ['sibling', 'bo', 'eva'], ['partner', 'bo', 'boFru', 'gift'], ['parent', 'anna', 'annasSon'], ['parent', 'eva', 'evasDotter'],
+      ['parent', 'annasSon', 'annasSonson'], ['parent', 'evasDotter', 'evasDotterson'], ['sibling', 'anna', 'styv', 'styvsyskon'], ['parent', 'styv', 'styvsSon']]));
+  const kinship = new Kinship(tree), word = (a, b) => kinship.kinship(a, b)?.term;
+  assert.equal(word('anna', 'eva'), 'syster');
+  assert.equal(word('anna', 'evasDotter'), 'systerdotter');
+  assert.equal(word('evasDotter', 'anna'), 'moster');
+  assert.equal(word('annasSon', 'bo'), 'morbror');
+  assert.equal(word('annasSon', 'evasDotter'), 'kusin');
+  assert.equal(word('annasSonson', 'evasDotterson'), 'tremänning');
+  assert.equal(word('annasSon', 'evasDotterson'), 'kusins son');
+  assert.equal(word('annasSonson', 'eva'), 'farmors syster');
+  assert.equal(word('anna', 'evasDotterson'), 'systers dotterson');
+  assert.equal(word('anna', 'boFru'), 'svägerska');
+  assert.equal(word('boFru', 'eva'), 'svägerska');
+  assert.equal(word('anna', 'styv'), 'styvbror');
+  assert.equal(word('anna', 'styvsSon'), undefined);
+  assert.deepEqual(kinship.kinship('annasSon', 'evasDotter').path, ['annasSon', 'anna', 'eva', 'evasDotter']);
 });

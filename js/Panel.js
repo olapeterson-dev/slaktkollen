@@ -3,6 +3,7 @@
 import { esc } from './utils.js';
 import { born, years } from './FamilyTree.js';
 import { prefixOf } from './Kinship.js';
+import { dateProblems } from './checks.js';
 
 /** Hur trädet sparas, för varje läge i Storage. */
 export const SAVE_HINTS = {
@@ -53,6 +54,9 @@ export class Panel {
     if (p.birth || p.birthPlace) info.push('Född ' + dateAndPlace(p.birth, p.birthPlace));
     if (p.death || p.deathPlace) info.push('Död ' + dateAndPlace(p.death, p.deathPlace));
 
+    if (p.occupation) info.push('Yrke: ' + p.occupation);
+    const problems = dateProblems(tree, id);
+
     let relationText = '';
     if (home === id) relationText = '<span class="kin">Det här är du</span>';
     else if (relation) relationText = `<span class="kin">Din ${esc(relation.term)}</span>`;
@@ -62,6 +66,7 @@ export class Panel {
     return `<h2>${this.fullNameHtml(id)}</h2>${born(p) ? `<p class="meta" style="margin-top:4px">född ${esc(born(p))}</p>` : ''}
       ${info.length ? `<p class="meta">${info.map(esc).join('<br>')}</p>` : ''}
       ${relationText}
+      ${problems.length ? `<div class="warn"><b>Stämmer det här?</b><ul>${problems.map(text => `<li>${esc(text)}</li>`).join('')}</ul></div>` : ''}
       ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
       <div class="row"><button class="btn pri" data-add="parent">+ Lägg till släkting</button><button class="btn" data-act="edit">Redigera</button>${home === id ? '' : '<button class="btn ghost" data-act="me">Markera som jag</button>'}</div>
       <div class="sec"><h3>Lägg till snabbt</h3><div class="adds" style="margin-top:0">${QUICK_ADD.map(([type, text]) => `<button class="btn" data-add="${type}">+ ${text}</button>`).join('')}</div></div>

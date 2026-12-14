@@ -7,6 +7,7 @@ import { esc, gen } from './utils.js';
 import { years } from './FamilyTree.js';
 import { toGedcom, fromGedcom, toJSON, fromJSON } from './Gedcom.js';
 import { SAVE_HINTS } from './Panel.js';
+import { findDuplicate, newDateProblems } from './checks.js';
 import { labelFields, personFields, readLabel, readPerson, toggleOwnLabel } from './forms.js';
 import { createTreeImage } from './TreeImage.js';
 import { saveFile } from './saveFile.js';
@@ -23,7 +24,7 @@ const REL_NAMES = { parent: 'förälder', child: 'barn', partner: 'partner', sib
 export class Dialogs {
   /**
    * @param app det dialogerna behöver från appen: selected (vald person), render(), select(id),
-   *            importItems(poster), storage och renderer
+   *            importItems(poster), backupSaved(), storage och renderer
    */
   constructor(tree, kinship, app) {
     this.tree = tree;
@@ -35,8 +36,10 @@ export class Dialogs {
     this.element = document.querySelector('#dlg');
     this.element.addEventListener('change', e => {
       if (e.target.id === 'flab') toggleOwnLabel(this.element);
+      this.hideWarning();   // uppgifterna har ändrats och kontrolleras på nytt när man sparar
       if (e.target.id === 'ka' || e.target.id === 'kb') this.showKinship();
     });
+    this.element.addEventListener('input', () => this.hideWarning());
   }
 
   /* ---------- rutan ---------- */
@@ -67,6 +70,35 @@ export class Dialogs {
     this.open(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="foot">${CANCEL}<button class="btn pri" data-act="${action}" data-id="${esc(id || '')}">${esc(yes)}</button></div>`);
   }
 
+  /* ---------- varningar innan man sparar ---------- */
+
+  /** Visar en varning ovanför knapparna, utan att det man har skrivit försvinner. */
+  showWarning(title, texts, buttons) {
+    this.hideWarning();
+    this.find('.foot').insertAdjacentHTML('beforebegin', `<div class="warn" id="warn" role="alert"><b>${esc(title)}</b>
+      <ul>${texts.map(text => `<li>${esc(text)}</li>`).join('')}</ul><div class="row">${buttons}</div></div>`);
+    this.find('#warn').scrollIntoView({ block: 'nearest' });
+  }
+  hideWarning() {
+    this.find('#warn')?.remove();
+  }
+
+  /**
+   * Frågar om personen redan finns i trädet. button är början på knapparna, t.ex. 'data-act="savep"'.
+   * data-same är personen som redan finns, och data-checked vad användaren redan har svarat på.
+   */
+  askDuplicate(id, button) {
+    const { tree } = this, lived = years(tree.person(id));
+    this.showWarning('Är det samma person?',
+      [`${tree.name(id)}${lived ? ` (${lived})` : ''} finns redan i trädet. Om det är samma person läggs bara de uppgifter till som saknas.`],
+      `<button class="btn" ${button} data-same="${esc(id)}">Ja, samma person</button><button class="btn" ${button} data-checked="duplicate">Nej, lägg till ändå</button>`);
+  }
+
+  askDates(problems, button, same) {
+    this.showWarning('Stämmer det här?', problems,
+      `<button class="btn" ${button} data-checked="all"${same ? ` data-same="${esc(same)}"` : ''}>Spara ändå</button>`);
+  }
+
   openHelp() {
     this.open(`<h2>Så funkar det</h2><p>Klicka på ett kort i trädet för att se personen, ändra kopplingar och lägga till förälder, syskon, partner eller barn.</p><p>Klicka på bakgrunden för att stänga panelen igen. Dra i bakgrunden för att flytta runt, och använd − och + för att zooma. <b>Visa allt</b> visar hela trädet.</p><p>Tips: välj dig själv och klicka på <b>Markera som jag</b>, så visar varje kort hur personen är släkt med dig.</p><p class="hint">${SAVE_HINTS[this.app.storage.mode] || SAVE_HINTS.local}</p><div class="foot"><button class="btn pri" data-act="close">Okej</button></div>`);
   }
@@ -79,21 +111,37 @@ export class Dialogs {
     this.open(`<h2>${id ? 'Redigera person' : 'Ny person'}</h2>${personFields(person, { withNotes: true })}<div class="foot">${CANCEL}<button class="btn pri" data-act="savep" data-id="${esc(id || '')}">Spara</button></div>`);
   }
 
-  savePerson(id) {
+  /**
+   * @param id      personen som redigeras, tomt för en ny person
+   * @param same    en person som redan finns, när användaren har svarat att det är samma
+   * @param checked 'duplicate' när frågan om dubbletter är besvarad, 'all' när man vill spara ändå
+   */
+  savePerson({ id, same, checked }) {
+    const { tree } = this;
     const fields = readPerson(this.element);
     if (!fields.first && !fields.last) {
       toast('Skriv minst ett namn');
       return;
     }
-    if (id) {
-      this.tree.write('persons', id, { ...this.tree.person(id), ...fields });
-      this.close();
-      this.app.render();
-    } else {
-      const newId = this.tree.addPerson(fields);
-      this.close();
-      this.app.select(newId);
+    const button = `data-act="savep" data-id="${esc(id || '')}"`;
+    const duplicate = !id && !same && !checked && findDuplicate(tree, fields);
+    if (duplicate) {
+      this.askDuplicate(duplicate, button);
+      return;
     }
+    const existing = same || id;
+    const person = same ? tree.filledIn(same, fields) : { ...tree.person(id), id: id || 'ny', ...fields };
+    const problems = checked === 'all' ? [] : newDateProblems(tree, person);
+    if (problems.length) {
+      this.askDates(problems, button, same);
+      return;
+    }
+
+    if (existing) tree.write('persons', existing, person);
+    const savedId = existing || tree.addPerson(fields);
+    this.close();
+    if (id) this.app.render();
+    else this.app.select(savedId);
   }
 
   /* ---------- namn på en koppling ---------- */
@@ -211,6 +259,8 @@ export class Dialogs {
 
   async saveExport() {
     const result = await saveFile(this.exportContent, this.exportKind);
+    if (result === 'cancelled') return;
+    if (this.exportKind !== 'png') this.app.backupSaved();
     if (result === 'saved') toast('Filen är sparad');
     if (result === 'downloaded') toast('Filen hamnar bland dina hämtade filer');
   }

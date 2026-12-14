@@ -1,6 +1,7 @@
 // Räknar ut hur två personer är släkt och vad det heter: farmor, kusin, svåger …
 
 import { gen } from './utils.js';
+import { isBloodSibling } from './FamilyTree.js';
 
 const COUSINS = { 2: 'kusin', 3: 'tremänning', 4: 'fyrmänning', 5: 'femmänning', 6: 'sexmänning' };
 /** Ordet för släktingar i samma led, där n är antalet steg upp till den gemensamma förfadern. */
@@ -70,7 +71,8 @@ export class Kinship {
   /* ---------- släktskap ---------- */
 
   /**
-   * Blodsband: vad b är för a, via deras närmaste gemensamma förfader.
+   * Blodsband: vad b är för a, via deras närmaste gemensamma förfader,
+   * eller via två syskon vars föräldrar inte är inlagda.
    * Ger { term, path }, där path är vägen från a till b, eller null.
    */
   blood(a, b) {
@@ -86,6 +88,7 @@ export class Kinship {
       const up = pathA.length - 1, down = pathB.length - 1;
       if (!best || up + down < best.up + best.down) best = { up, down, pathA, pathB };
     }
+    if (!best) best = this.viaSiblings(ancestorsA, ancestorsB);
     if (!best) return null;
 
     const { up, down, pathA, pathB } = best;
@@ -96,7 +99,8 @@ export class Kinship {
     } else if (down === 0) {
       term = this.ancestorWord(pathA.slice(1));
     } else if (up === 1 && down === 1) {
-      term = (this.sameParents(a, b) ? '' : 'halv') + this.siblingWord(b);
+      const isHalf = best.siblingKind ? best.siblingKind === 'halvsyskon' : !this.sameParents(a, b);
+      term = (isHalf ? 'halv' : '') + this.siblingWord(b);
     } else if (up === 2 && down === 1) {
       // förälders syskon: farbror, faster, morbror, moster
       const parentSex = tree.sex(pathA[1]);
@@ -121,7 +125,28 @@ export class Kinship {
     } else {
       term = gen(cousin(up)) + ' ' + this.descendantWord(downPath.slice(up + 1));
     }
-    return { term, path: [...pathA, ...downPath.slice(1)] };
+    return { term, path: [...pathA, ...downPath.slice(1)].filter(Boolean) };
+  }
+
+  /**
+   * Hittar ett syskonpar där den ena är a eller a:s förfader, och den andra är b eller b:s förfader.
+   * Syskonen har en gemensam förälder som inte finns i trädet. Den står som null överst i vägarna.
+   */
+  viaSiblings(ancestorsA, ancestorsB) {
+    const { tree } = this;
+    if (!tree.hasLinkedSiblings) return null;
+    let best = null;
+    for (const [ancestor, pathA] of ancestorsA) {
+      for (const sibling of tree.siblings(ancestor)) {
+        const pathB = ancestorsB.get(sibling.id);
+        if (!pathB || !isBloodSibling(sibling.kind)) continue;
+        const up = pathA.length, down = pathB.length;
+        if (!best || up + down < best.up + best.down) {
+          best = { up, down, pathA: [...pathA, null], pathB: [...pathB, null], siblingKind: sibling.kind };
+        }
+      }
+    }
+    return best;
   }
 
   sameParents(a, b) {
@@ -131,7 +156,7 @@ export class Kinship {
 
   /**
    * Vad b är för a, även genom giftermål. Provar i tur och ordning: partner, blodsband,
-   * syskon utan gemensamma föräldrar i trädet, min partners släkt och mina släktingars partner.
+   * andra syskon (t.ex. styvsyskon), min partners släkt och mina släktingars partner.
    * Ger { term, path } eller null om de inte hänger ihop.
    */
   kinship(a, b) {

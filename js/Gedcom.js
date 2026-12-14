@@ -133,6 +133,7 @@ function personLines(tree, id, ref, asChild, asParent) {
   };
   addEvent('BIRT', p.birth, p.birthPlace);
   addEvent('DEAT', p.death, p.deathPlace);
+  if (p.occupation) lines.push('1 OCCU ' + p.occupation);
   if (p.notes) p.notes.split(/\n/).forEach((text, i) => lines.push((i ? '2 CONT ' : '1 NOTE ') + text));
 
   for (const family of asChild) {
@@ -287,6 +288,7 @@ function readPerson(record, created) {
     birthPlace: item('BIRT')?.sub.PLAC || '',
     death: fromGedcomDate(item('DEAT')?.sub.DATE),
     deathPlace: item('DEAT')?.sub.PLAC || '',
+    occupation: record.items.filter(x => x.tag === 'OCCU' && x.value).map(x => x.value).join(', '),   // man kan ha haft flera
     notes: item('NOTE')?.value || '',
     created,
   };

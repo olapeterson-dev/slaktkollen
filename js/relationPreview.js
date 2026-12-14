@@ -2,7 +2,6 @@
 // Kopplingarna provas i en kopia av trädet. Därför stämmer det som visas alltid med det som sparas.
 
 import { gen } from './utils.js';
-import { FamilyTree } from './FamilyTree.js';
 import { Kinship, prefixOf } from './Kinship.js';
 
 const MAX_ROWS = 8, MAX_NAMES = 6;
@@ -14,15 +13,11 @@ const MAX_ROWS = 8, MAX_NAMES = 6;
  * @returns rader med { before, names, after }, t.ex. { before: 'Syster till', names: 'Bo, Eva', after: '' }
  */
 export function previewRelations(tree, person, relations, selected) {
-  const copy = new FamilyTree();
-  copy.load({ persons: { ...tree.persons, [person.id]: person }, rels: { ...tree.rels }, meta: tree.meta });
-  const describeBefore = describer(copy, person.id), before = {};
+  const describeBefore = describer(tree.copyWith(person, []), person.id), before = {};
   const others = Object.keys(tree.persons).filter(id => id !== person.id && id !== selected);
   for (const id of others) before[id] = describeBefore(id)?.term;
 
-  relations.forEach(relation => copy.addRel(...relation));
-  copy.reindex();
-  const describe = describer(copy, person.id);
+  const describe = describer(tree.copyWith(person, relations), person.id);
 
   // Samla personer med samma släktskap på en rad, de närmaste först.
   const rows = new Map();
