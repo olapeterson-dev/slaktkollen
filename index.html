@@ -43,16 +43,16 @@
 <div id="toast" hidden></div>
 
 <script type="module">
-import{esc,uid,gen,yr}from'./js/utils.js';
+import{esc,uid,gen}from'./js/utils.js';
 import{FamilyTree,born,years}from'./js/FamilyTree.js';
 import{Kinship}from'./js/Kinship.js';
+import{Layout,CARD_WIDTH as CW,CARD_HEIGHT as CH,COUPLE_GAP as CG,MARGIN_X as MX,MARGIN_Y as MY}from'./js/Layout.js';
 
 const $=s=>document.querySelector(s);
-const MX=900,MY=500,CW=170,CH=86,CG=72,UG=40,RH=CH+92;
 
 let fitted=false,segDbg=[];let sel=null,zoom=1,mode='loading',db=null,pos={};
 const tree=new FamilyTree({onSave:save,onWarning:t=>toast(t)});
-const kin=new Kinship(tree);
+const kin=new Kinship(tree),treeLayout=new Layout(tree);
 // Kortnamn för koden nedan, tills den också har flyttats till egna filer.
 const P=id=>tree.person(id),name=id=>tree.name(id),hay=id=>tree.searchText(id),home=()=>tree.home(),sx=id=>tree.sex(id);
 const parents=id=>tree.parents(id),children=id=>tree.children(id),partners=id=>tree.partners(id),siblings=id=>tree.siblings(id),ancestors=id=>tree.ancestors(id);
@@ -96,135 +96,13 @@ async function connect(){
 /* ---------- operationer ---------- */
 function delPerson(id){tree.removePerson(id);if(sel===id)sel=null;render()}
 
-/* ---------- layout ---------- */
-function baseOrder(ms){
-  let L=ms.slice().sort((a,b)=>(P(a).created||0)-(P(b).created||0));
-  const ki=L.map((id,i)=>yr(P(id).birth)?i:-1).filter(i=>i>=0);
-  const kn=ki.map(i=>L[i]).sort((a,b)=>+yr(P(a).birth)-+yr(P(b).birth));
-  ki.forEach((q,k)=>L[q]=kn[k]);
-  if(L.some(id=>P(id).ord!=null)){const key=new Map(L.map((id,i)=>[id,P(id).ord!=null?+P(id).ord:i*10]));L.sort((a,b)=>key.get(a)-key.get(b))}
-  return L}
-function rowTopology(row,g){
-  const inRow=new Set(row),par={};row.forEach(i=>par[i]=i);
-  const f=i=>par[i]===i?i:(par[i]=f(par[i])),un=(a,b)=>{a=f(a);b=f(b);if(a!==b)par[b]=a};
-  const byP={};for(const i of row)for(const p of parents(i))(byP[p.id]||(byP[p.id]=[])).push(i);
-  for(const k in byP){const a=byP[k];for(let j=1;j<a.length;j++)un(a[0],a[j])}
-  for(const i of row)for(const s of tree.linkedSiblings(i))if(inRow.has(s.id))un(i,s.id);
-  const gm={};for(const i of row)(gm[f(i)]||(gm[f(i)]=[])).push(i);
-  let groups=Object.values(gm).map(m=>({m,att:{}}));const gOf={};groups.forEach(G=>G.m.forEach(i=>gOf[i]=G));
-  const cpl=[],ek=new Set();
-  const addE=(a,b)=>{if(!inRow.has(a)||!inRow.has(b)||a===b)return;const k=[a,b].sort().join('|');if(ek.has(k))return;ek.add(k);cpl.push([a,b])};
-  for(const i of row){for(const p of partners(i))addE(i,p.id);for(const c of children(i))for(const p of parents(c.id))addE(i,p.id)}
-  const up=i=>parents(i).some(p=>g[p.id]===g[i]-1);
-  let ch=true;
-  while(ch){ch=false;
-    for(const S of groups){if(S.ab||S.m.length!==1||Object.keys(S.att).length)continue;const s=S.m[0];
-      const os=[...new Set(cpl.filter(e=>e.includes(s)).map(([a,b])=>a===s?b:a))].filter(o=>gOf[o]!==S);
-      if(os.length!==1)continue;const o=os[0],G=gOf[o];if(G.ab)continue;
-      if(G.m.length===1&&(up(s)||(!up(o)&&sx(s)==='m'&&sx(o)!=='m')))continue;
-      (G.att[o]||(G.att[o]=[])).push(s);S.ab=true;gOf[s]=G;ch=true}}
-  groups=groups.filter(G=>!G.ab);
-  const gE=new Map(groups.map(G=>[G,[]]));
-  for(const[a,b]of cpl){const A=gOf[a],B=gOf[b];if(A!==B&&gE.has(A)&&gE.has(B)&&A.m.includes(a)&&B.m.includes(b)){gE.get(A).push({to:B,a,b});gE.get(B).push({to:A,a:b,b:a})}}
-  const chains=[],vis=new Set();
-  for(const G of groups){if(vis.has(G))continue;const cmp=[],st=[G];vis.add(G);
-    while(st.length){const x=st.pop();cmp.push(x);for(const e of gE.get(x))if(!vis.has(e.to)){vis.add(e.to);st.push(e.to)}}
-    const deg=x=>new Set(gE.get(x).map(e=>e.to)).size;
-    let cur=cmp.reduce((b,x)=>deg(x)<deg(b)?x:b,cmp[0]);const seq=[cur],used=new Set([cur]);
-    while(seq.length<cmp.length){const nx=gE.get(cur).map(e=>e.to).find(t=>!used.has(t))||cmp.find(t=>!used.has(t));seq.push(nx);used.add(nx);cur=nx}
-    chains.push(seq)}
-  return{chains,gE,ek}}
-function layout(){
-  tree.reindex();pos={};
-  const ids=Object.values(tree.persons).sort((a,b)=>(a.created||0)-(b.created||0)).map(p=>p.id);
-  const h=home();const starts=h?[h,...ids]:ids;
-  const seen=new Set();let off=0,maxH=0,maxGen=0;
-  const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null;
-  for(const s of starts){
-    if(seen.has(s))continue;
-    const g={[s]:0},comp=[s],q=[s];seen.add(s);
-    while(q.length){const v=q.shift(),G=g[v];
-      const nb=[...parents(v).map(x=>[x.id,G-1]),...partners(v).map(x=>[x.id,G]),...siblings(v).map(x=>[x.id,G]),...children(v).map(x=>[x.id,G+1])];
-      for(const[n,ng]of nb)if(!(n in g)){g[n]=ng;seen.add(n);comp.push(n);q.push(n)}}
-    const gens=[...new Set(comp.map(i=>g[i]))].sort((a,b)=>a-b);maxGen=Math.max(maxGen,gens.length);
-    const rows=gens.map(G=>comp.filter(i=>g[i]===G));
-    const topo=rows.map(r=>rowTopology(r,g));
-    const cx={};
-    const placeRow=(ri,w)=>{const T=topo[ri];
-      const gw=G=>avg(G.m.map(w).filter(v=>v!=null));
-      const blocks=T.chains.map((seq0,ci)=>{let seq=seq0.slice();
-        if(seq.length>1){const a=gw(seq[0]),b=gw(seq[seq.length-1]);if(a!=null&&b!=null&&a>b)seq.reverse()}
-        const items=[],gidx=[];
-        seq.forEach((G,k)=>{const pv=seq[k-1],nx=seq[k+1];
-          const lL=pv?(T.gE.get(G).find(e=>e.to===pv)||{}).a:null,rL=nx?(T.gE.get(G).find(e=>e.to===nx)||{}).a:null;
-          let ms;const pk=i=>parents(i).map(p=>p.id).sort().join('|');
-          {const pc=i=>avg(parents(i).filter(p=>cx[p.id]!=null).map(p=>cx[p.id]));
-           const subs=new Map();for(const i of baseOrder(G.m)){const k=pk(i);if(!subs.has(k))subs.set(k,[]);subs.get(k).push(i)}
-           const userOrd=G.m.some(i=>P(i).ord!=null);
-           const sl=[...subs.values()];if(!userOrd)sl.sort((a,b)=>(pc(a[0])??0)-(pc(b[0])??0));
-           if(lL){const k=sl.findIndex(s=>s.includes(lL));if(k>0)sl.unshift(...sl.splice(k,1))}
-           if(rL&&rL!==lL){const k=sl.findIndex(s=>s.includes(rL));if(k>=0&&k<sl.length-1&&!(lL&&sl[k].includes(lL)))sl.push(...sl.splice(k,1))}
-           ms=[];for(let sub of sl){
-             if(!userOrd&&ri<rows.length-1){
-               const kk=i=>avg(children(i).filter(c=>g[c.id]===gens[ri]+1&&cx[c.id]!=null).map(c=>cx[c.id]));
-               const keyed=sub.filter(i=>kk(i)!=null);
-               if(keyed.length){const cg=avg(sub.filter(i=>cx[i]!=null).map(i=>cx[i]));
-                 if(cg!=null){const L=keyed.filter(i=>kk(i)<cg).sort((a,b)=>kk(a)-kk(b)),Rt=keyed.filter(i=>kk(i)>=cg).sort((a,b)=>kk(a)-kk(b));
-                   sub=[...L,...sub.filter(i=>!keyed.includes(i)),...Rt]}}}
-             ms.push(...sub)}}
-          if(lL){ms=ms.filter(x=>x!==lL);ms.unshift(lL)}
-          if(rL&&rL!==lL){ms=ms.filter(x=>x!==rL);ms.push(rL)}
-          const fr=ms.filter(x=>x!==lL&&x!==rL);
-          if(!lL){const k0=pk(ms[0]);const wa=fr.filter(x=>pk(x)===k0&&(G.att[x]||[]).length);if(wa.length){ms=[wa[0],...ms.filter(x=>x!==wa[0])]}}
-          if(!rL){const k1=pk(ms[ms.length-1]);const wa=ms.filter(x=>x!==ms[0]&&x!==lL&&pk(x)===k1&&(G.att[x]||[]).length);if(wa.length){const z=wa[wa.length-1];ms=[...ms.filter(x=>x!==z),z]}}
-          ms.forEach((id,j)=>{const att=baseOrder(G.att[id]||[]);let bef=[],aft=[];
-            if(id===rL&&id!==lL)bef=att;
-            else if(id===lL)aft=att;
-            else if(att.length>1){att.forEach((x,k)=>(k%2?bef:aft).push(x))}
-            else if(j===0&&ms.length>1)bef=att;else aft=att;
-            bef.slice().reverse().forEach(a=>items.push(a));items.push(id);aft.forEach(a=>items.push(a))});
-          gidx.push(G)});
-        const rel=[];let x=0;items.forEach((id,i)=>{if(i){x+=CW+(T.ek.has([items[i-1],id].sort().join('|'))?CG:UG)}rel.push(x)});
-        const rm=new Map(items.map((id,i)=>[id,rel[i]]));
-        const sh=gidx.map(G=>{const wv=gw(G);if(wv==null)return null;return wv-avg(G.m.map(i=>rm.get(i)+CW/2))}).filter(v=>v!=null);
-        const shift=sh.length?avg(sh):null,width=x+CW;
-        const curc=items.every(i=>cx[i]!=null)?avg(items.map(i=>cx[i])):ci*10000;
-        return{items,rel,width,shift,key:shift!=null?shift+width/2:curc}});
-      blocks.sort((a,b)=>a.key-b.key);
-      const it=[];blocks.forEach((B,bi)=>B.items.forEach((id,i)=>it.push({id,gap:i?B.rel[i]-B.rel[i-1]-CW:(bi?60:0),d:(()=>{const v=w(id);return v==null?null:v-CW/2})()})));
-      const cl=[];
-      for(const x of it){const pv=cl[cl.length-1];
-        if(pv&&x.gap===CG){const o=pv.w+CG;pv.ids.push(x.id);pv.off.push(o);pv.w=o+CW;if(x.d!=null){pv.sum+=x.d-o;pv.n++}if(pv.n)pv.x=pv.sum/pv.n}
-        else{const c={ids:[x.id],off:[0],w:CW,sum:x.d!=null?x.d:0,n:x.d!=null?1:0,g:x.gap};c.x=c.n?c.sum/c.n:(pv?pv.x+pv.w+c.g:0);cl.push(c)}
-        while(cl.length>1){const a=cl[cl.length-2],b=cl[cl.length-1];if(b.x>=a.x+a.w+b.g)break;
-          const o=a.w+b.g;b.ids.forEach((id,k)=>{a.ids.push(id);a.off.push(o+b.off[k])});
-          a.sum+=b.sum-o*b.n;a.n+=b.n;a.w=o+b.w;if(a.n)a.x=a.sum/a.n;cl.pop()}}
-      for(const c of cl)c.ids.forEach((id,k)=>cx[id]=c.x+c.off[k]+CW/2)};
-    const pA=ri=>i=>avg(parents(i).filter(p=>g[p.id]===gens[ri]-1&&cx[p.id]!=null).map(p=>cx[p.id]));
-    const cA=ri=>i=>avg(children(i).filter(c=>g[c.id]===gens[ri]+1&&cx[c.id]!=null).map(c=>cx[c.id]));
-    const wD=ri=>i=>pA(ri)(i)??cA(ri)(i);
-    const wU=ri=>i=>cA(ri)(i)??pA(ri)(i);
-    rows.forEach((r,ri)=>placeRow(ri,()=>null));
-    for(let it=0;it<4;it++){
-      for(let r=1;r<rows.length;r++)placeRow(r,wD(r));
-      for(let r=rows.length-2;r>=0;r--)placeRow(r,wU(r));
-    }
-    for(let r=1;r<rows.length;r++)placeRow(r,wD(r));
-    for(let r=rows.length-2;r>=0;r--)placeRow(r,wU(r));
-    const xs=comp.map(i=>cx[i]-CW/2),minX=Math.min(...xs),maxX=Math.max(...comp.map(i=>cx[i]+CW/2));
-    for(const i of comp)pos[i]={x:cx[i]-CW/2-minX+off+MX,y:(g[i]-gens[0])*RH+MY};
-    off+=maxX-minX+120;maxH=Math.max(maxH,(gens.length-1)*RH+CH+80);
-  }
-  const n=Object.keys(pos).length;return{W:n?off-120+2*MX:0,H:n?maxH-80+2*MY:0,cw:Math.max(0,off-120),ch:Math.max(0,maxH-80),gens:maxGen};
-}
-
 /* ---------- rendering ---------- */
 const cv=$('#cv'),inner=$('#inner');
 let dims={W:0,H:0,gens:0};
 function fitAll(){if(!dims.cw)return;zoom=Math.min(1,Math.max(.35,Math.min((cv.clientWidth-60)/dims.cw,(cv.clientHeight-120)/dims.ch)));drawTree();
   cv.scrollTo({left:(MX+dims.cw/2)*zoom-cv.clientWidth/2,top:(MY+dims.ch/2)*zoom-(cv.clientHeight+56)/2})}
 function render(){
-  dims=layout();
+  dims=treeLayout.compute();pos=treeLayout.pos;
   const n=Object.keys(tree.persons).length;
   if(sel&&!P(sel))sel=null;
   $('#stats').textContent=mode==='loading'?'Laddar…':n?n+(n===1?' person':' personer')+' · '+dims.gens+(dims.gens===1?' generation':' generationer'):'Inga personer än';

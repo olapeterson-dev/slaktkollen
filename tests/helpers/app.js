@@ -10,7 +10,10 @@ const IMPORT = /^import\s*\{([^}]*)\}\s*from\s*'([^']+)';$/gm;
 const imported = {};
 for (const [, names, path] of script.matchAll(IMPORT)) {
   const module = await import(new URL(path, root));
-  for (const name of names.split(',').map(n => n.trim())) imported[name] = module[name];
+  for (const item of names.split(',')) {
+    const [name, alias = name] = item.trim().split(' as ');
+    imported[alias] = module[name];
+  }
 }
 
 // Sista raden startar appen. Här lämnar vi i stället ut funktionerna vi vill testa.
@@ -19,7 +22,7 @@ if (script.split(START).length !== 2) throw new Error('Hittar inte startraden i 
 const code = '"use strict";' + script.replace(IMPORT, '').replace(START, () => `return {
   setTree(data) { tree.load(data); },
   getTree: () => tree.toData(),
-  layout: () => ({ dims: layout(), pos }),
+  layout: () => ({ dims: treeLayout.compute(), pos: treeLayout.pos }),
   parents, children, partners, siblings, ancestors, addRel, kinship, blood: (a, b) => kin.blood(a, b), toGed, fromGed, fromJSON,
 };`);
 
