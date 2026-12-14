@@ -8,7 +8,13 @@ const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 // Sista raden startar appen. Här lämnar vi i stället ut funktionerna vi vill testa.
 const START = 'render();connect();';
 if (script.split(START).length !== 2) throw new Error('Hittar inte startraden i original.html');
-const code = script.replace(START, () => `return {
+
+// Originalet skrev "brorson" och "brordotter". Appen skriver nu brorsson och brorsdotter,
+// så stavningen rättas här för att resten ska kunna jämföras exakt.
+const OLD_WORD = "(s==='m'?'bror':'syster')+dW(b)";
+if (script.split(OLD_WORD).length !== 2) throw new Error('Hittar inte ordet för syskonbarn i original.html');
+
+const code = script.replace(OLD_WORD, "(s==='m'?'brors':'syster')+dW(b)").replace(START, () => `return {
   setTree(tree) { S = tree; index(); },
   getTree: () => S,
   layout: () => ({ dims: layout(), pos }),

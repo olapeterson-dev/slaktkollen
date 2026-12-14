@@ -4,6 +4,7 @@
 import { esc, gen } from './utils.js';
 import { years } from './FamilyTree.js';
 import { labelFields, personFields, readLabel, readPerson } from './forms.js';
+import { previewRelations } from './relationPreview.js';
 import { toast } from './toast.js';
 
 const TYPES = [
@@ -82,9 +83,7 @@ export class AddDialog {
       : '';
     // Syskon med gemensamma föräldrar behöver inget namn på kopplingen, den räknas ut.
     const hideLabel = type === 'sibling' && tree.parents(selected).length;
-    const labels = `<div class="grid2" style="margin-top:14px"><div class="full" id="labwrap"${hideLabel ? ' hidden' : ''}>${via ? '' : labelFields(type, type === 'partner' ? 'gift' : '')}</div>${this.sharedParentsHtml(type)}</div>`;
-    const showsPreview = ['child', 'cousin', 'grandchild'].includes(type);
-
+    const labels = `<div class="grid2" style="margin-top:14px"><div class="full" id="labwrap"${hideLabel ? ' hidden' : ''}>${via ? '' : labelFields(type, type === 'partner' ? 'gift' : '')}</div>${this.sharedParentsHtml(type)}<div class="checks full" id="kids"></div></div>`;
     this.dialogs.open(`${heading}
       ${via ? `<div class="grid2" style="margin-bottom:14px">${this.viaHtml(type, via)}</div>` : ''}
       ${sexButtons}
@@ -92,16 +91,18 @@ export class AddDialog {
       <div id="tNew">${personFields({ last: type === 'partner' ? '' : tree.person(selected).last })}</div>
       <div id="tOld" hidden><input id="fq" type="search" placeholder="Sök namn…" autocomplete="off" aria-label="Sök befintlig person"><div class="pick" id="plist"></div></div>
       ${via ? '' : labels}
-      ${showsPreview ? '<div class="prev" id="prev"></div>' : ''}
+      <div class="prev" id="prev" aria-live="polite" hidden></div>
       <div class="foot"><button class="btn ghost" data-act="close">Avbryt</button><button class="btn pri" data-act="saveadd" data-type="${type}">Lägg till</button></div>`);
+    this.type = type;
     this.showMatches('');
     this.showOtherParents();
+    this.showSharedChildren();
     this.showPreview();
   }
 
   viaHtml(type, via) {
     const choices = via.ids.map((id, i) => `<label><input type="radio" name="via" class="via" value="${esc(id)}"${i ? '' : ' checked'}>${esc(via.text(id))}</label>`).join('');
-    const otherParents = type === 'cousin' || type === 'grandchild' ? '<div class="checks full" id="vp"></div>' : '';
+    const otherParents = '<div class="checks full" id="vp"></div><div class="checks full" id="kids"></div>';
     return `<div class="checks full"><span class="hint">Hur hänger personen ihop med ${esc(this.tree.name(this.app.selected))}?</span>${choices}</div>${otherParents}`;
   }
 
@@ -131,30 +132,48 @@ export class AddDialog {
   get checkedParents() {
     return [...this.dialogs.element.querySelectorAll('.cp:checked')].map(box => box.value);
   }
+  /** Ikryssade barn, som också får den nya personen som förälder. */
+  get checkedChildren() {
+    return [...this.dialogs.element.querySelectorAll('.ck:checked')].map(box => box.value);
+  }
 
   /** Visar partner till den som en kusin eller ett barnbarn kopplas via. */
   showOtherParents() {
     const box = this.find('#vp');
-    if (!box) return;
+    if (!box || !['cousin', 'grandchild'].includes(this.type)) return;
     const partners = this.via ? this.tree.partners(this.via) : [];
     box.innerHTML = partners.length ? this.partnerCheckboxes(partners) : '';
-    this.showPreview();
   }
 
-  /** Visar vilka andra släktskap ett nytt barn får automatiskt. */
-  showPreview() {
-    const box = this.find('#prev'), { tree } = this;
+  /**
+   * Visar andra som kan ha den nya personen som förälder: syskon när man lägger till en förälder,
+   * och barnen när man lägger till en partner. De som redan har två föräldrar visas inte.
+   */
+  showSharedChildren() {
+    const box = this.find('#kids'), { tree } = this, { selected } = this.app;
     if (!box) return;
-    const parents = [this.via || this.app.selected, ...this.checkedParents];
-    const collect = (ids, relatives) => [...new Set(ids.flatMap(id => relatives(id).map(x => x.id)))].filter(id => tree.person(id));
-    const siblings = collect(parents, id => tree.children(id));
-    const grandparents = collect(parents, id => tree.parents(id));
-    const aunts = collect(parents, id => tree.siblings(id)).filter(id => !parents.includes(id));
-    const cousins = collect(aunts, id => tree.children(id)).filter(id => !siblings.includes(id));
-    const rows = [['Syskon till', siblings], ['Barnbarn till', grandparents], ['Syskonbarn till', aunts], ['Kusin till', cousins]]
-      .filter(([, ids]) => ids.length)
-      .map(([text, ids]) => `<div class="pl"><span>✓</span><div><b>${text}</b> ${esc(ids.map(id => tree.name(id)).join(', '))}</div></div>`);
-    box.innerHTML = rows.length ? `<span class="hint">Barnet blir automatiskt också:</span>${rows.join('')}` : '';
+    let candidates = [];
+    if (this.type === 'partner') candidates = tree.children(selected).map(x => ({ id: x.id, checked: true }));
+    if (this.type === 'parent' || this.type === 'grand') {
+      const child = this.type === 'parent' ? selected : this.via;
+      candidates = tree.siblings(child).map(x => ({ id: x.id, checked: ['syskon', 'helsyskon'].includes(x.kind) }));
+    }
+    candidates = candidates.filter(x => tree.parents(x.id).length < 2);
+    const boxes = candidates.map(x => `<label><input type="checkbox" class="ck" value="${esc(x.id)}"${x.checked ? ' checked' : ''}>${esc(tree.name(x.id))}</label>`);
+    box.innerHTML = boxes.length ? `<span class="hint">Personen är också förälder till:</span>${boxes.join('')}` : '';
+  }
+
+  /** Visar vilka andra släktskap personen får, utöver det man har valt. */
+  showPreview() {
+    const box = this.find('#prev');
+    if (!box) return;
+    const isNew = !this.find('#tNew').hidden;
+    const person = isNew ? { id: 'ny', sex: this.find('#f_sex').value } : this.tree.person(this.picked);
+    const rows = person ? previewRelations(this.tree, person, this.relationsFor(this.type, person.id), this.app.selected) : [];
+    const bold = text => text ? `<b>${esc(text)}</b>` : '';
+    box.hidden = !rows.length;
+    box.innerHTML = `<span class="hint">Personen blir automatiskt också:</span>${rows.map(({ before, names, after }) =>
+      `<div class="pl"><span>✓</span><div>${bold(before)} ${esc(names)} ${bold(after)}</div></div>`).join('')}`;
   }
 
   /** Listar personer som redan finns i trädet och matchar sökningen. */
@@ -170,15 +189,21 @@ export class AddDialog {
   }
 
   handleChange(input) {
-    if (input.classList.contains('via')) this.showOtherParents();
-    else if (input.id === 'ftype') this.open(input.value);
-    else if (input.id === 'f_sex') this.dialogs.markButton('[data-sex]', button => button.dataset.sex === input.value);
-    else if (input.classList.contains('cp')) {
-      this.showPreview();
+    if (input.id === 'ftype') {
+      this.open(input.value);
+      return;
+    }
+    if (input.classList.contains('via')) {
+      this.showOtherParents();
+      this.showSharedChildren();
+    }
+    if (input.id === 'f_sex') this.dialogs.markButton('[data-sex]', button => button.dataset.sex === input.value);
+    if (input.classList.contains('cp')) {
       // Ett syskon utan gemensamma föräldrar behöver ett namn på kopplingen.
       const labels = this.find('#labwrap');
       if (labels && this.find('[data-type=sibling]')) labels.hidden = this.checkedParents.length > 0;
     }
+    this.showPreview();
   }
 
   /* ---------- klick ---------- */
@@ -187,6 +212,7 @@ export class AddDialog {
     this.dialogs.markButton('[data-sex]', button => button.dataset.sex === sex);
     const select = this.find('#f_sex');
     if (select) select.value = sex;
+    this.showPreview();
   }
 
   /** Byter mellan "Ny person" (new) och "Finns redan i trädet" (old). */
@@ -195,11 +221,13 @@ export class AddDialog {
     this.find('#tNew').hidden = tab !== 'new';
     this.find('#tOld').hidden = tab !== 'old';
     if (tab === 'old') this.find('#fq').focus();
+    this.showPreview();
   }
 
   pick(id) {
     this.picked = id;
     this.showMatches(this.find('#fq').value);
+    this.showPreview();
   }
 
   /* ---------- spara ---------- */
@@ -241,17 +269,18 @@ export class AddDialog {
   relationsFor(type, id) {
     const { tree, via, checkedParents } = this, { selected } = this.app, label = readLabel(this.dialogs.element);
     const childOf = (parents, parentLabel) => parents.map(p => ['parent', p, id, parentLabel]);
+    const parentOf = (children, parentLabel) => children.filter(c => c !== id).map(c => ['parent', id, c, parentLabel]);
     switch (type) {
-      case 'parent': return [['parent', id, selected, label]];
+      case 'parent': return [['parent', id, selected, label], ...parentOf(this.checkedChildren, label)];
       case 'child': return childOf([selected, ...checkedParents], label);
-      case 'partner': return [['partner', selected, id, label]];
+      case 'partner': return [['partner', selected, id, label], ...parentOf(this.checkedChildren, '')];
       case 'sibling': {
         if (!checkedParents.length) return [['sibling', selected, id, label]];
         // Syskonet får samma slags koppling till föräldrarna som den valda personen har.
         const labelOf = p => tree.parents(selected).find(x => x.id === p)?.r.label || '';
         return checkedParents.map(p => ['parent', p, id, labelOf(p)]);
       }
-      case 'grand': return [['parent', id, via, '']];
+      case 'grand': return [['parent', id, via, ''], ...parentOf(this.checkedChildren, '')];
       case 'aunt': {
         const grandparents = tree.parents(via).map(p => p.id);
         return grandparents.length ? childOf(grandparents, '') : [['sibling', via, id, '']];

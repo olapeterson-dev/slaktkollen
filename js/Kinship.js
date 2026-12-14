@@ -13,6 +13,9 @@ const PARTNERS_RELATIVE = {
   son: 'styvson', dotter: 'styvdotter', barn: 'styvbarn',
 };
 
+/** Första delen av ordet, t.ex. "styv" för "styvsyskon". */
+export const prefixOf = label => ['adoptiv', 'styv', 'foster', 'halv'].find(p => (label || '').toLowerCase().startsWith(p)) || '';
+
 export class Kinship {
   constructor(tree) {
     this.tree = tree;
@@ -101,11 +104,11 @@ export class Kinship {
       else if (parentSex === 'f') term = this.bySex(b, 'morbror', 'moster', 'mors syskon');
       else term = 'förälders ' + this.siblingWord(b);
     } else if (up === 1 && down === 2) {
-      // syskonbarn: brorson, systerdotter …
+      // syskonbarn: brorsson, systerdotter …
       const siblingSex = tree.sex(pathB[1]), childSex = tree.sex(b);
       const known = siblingSex && siblingSex !== 'x' && childSex && childSex !== 'x';
       term = known
-        ? (siblingSex === 'm' ? 'bror' : 'syster') + this.childWord(b)
+        ? (siblingSex === 'm' ? 'brors' : 'syster') + this.childWord(b)
         : gen(this.siblingWord(pathB[1])) + ' ' + this.childWord(b);
     } else if (up === down) {
       term = cousin(up);
@@ -128,7 +131,7 @@ export class Kinship {
 
   /**
    * Vad b är för a, även genom giftermål. Provar i tur och ordning: partner, blodsband,
-   * direkt kopplade syskon, min partners släkt och mina släktingars partner.
+   * syskon utan gemensamma föräldrar i trädet, min partners släkt och mina släktingars partner.
    * Ger { term, path } eller null om de inte hänger ihop.
    */
   kinship(a, b) {
@@ -141,12 +144,8 @@ export class Kinship {
     const blood = this.blood(a, b);
     if (blood) return blood;
 
-    const sibling = tree.linkedSiblings(a).find(x => x.id === b);
-    if (sibling) {
-      const label = (sibling.r.label || '').toLowerCase();
-      const prefix = ['styv', 'foster', 'halv'].find(p => label.startsWith(p)) || '';
-      return { term: prefix + this.siblingWord(b), path: [a, b] };
-    }
+    const sibling = tree.siblings(a).find(x => x.id === b);
+    if (sibling) return { term: prefixOf(sibling.kind) + this.siblingWord(b), path: [a, b] };
 
     for (const p of tree.partners(a)) {
       if (p.id === b) continue;

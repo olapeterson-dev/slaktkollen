@@ -2,6 +2,7 @@
 
 import { esc } from './utils.js';
 import { born, years } from './FamilyTree.js';
+import { prefixOf } from './Kinship.js';
 
 /** Hur trädet sparas, för varje läge i Storage. */
 export const SAVE_HINTS = {
@@ -20,9 +21,6 @@ const STANDARD_LABELS = [
   'gift', 'sambo', 'särbo', 'förlovad', 'skild', 'partner',
 ];
 const MAX_OTHER_RELATIVES = 40;
-
-/** Första delen av ordet, t.ex. "styv" för "styvsyskon". */
-const prefixOf = label => ['adoptiv', 'styv', 'foster', 'halv'].find(p => (label || '').toLowerCase().startsWith(p)) || '';
 
 export class Panel {
   constructor(tree, kinship) {
@@ -99,7 +97,7 @@ export class Panel {
     const word = esc(this.relativeWord(type, { id, r, kind }));
     const link = r
       ? `<button class="chip" data-lab="${esc(r.id)}" title="Ändra typ av koppling">${word}</button><button class="x" data-un="${esc(r.id)}" aria-label="Ta bort koppling">×</button>`
-      : `<span class="chip" title="Räknas ut från gemensamma föräldrar">${word}</span><span style="width:36px"></span>`;
+      : `<span class="chip" title="Räknas ut automatiskt från föräldrar och syskon">${word}</span><span style="width:36px"></span>`;
     return `<div class="rel">${this.goButtonHtml(id)}
       ${link}</div>`;
   }
@@ -115,7 +113,7 @@ export class Panel {
     if (type === 'parent') word = prefixOf(label) + kinship.parentWord(id);
     else if (type === 'child') word = prefixOf(label) + kinship.childWord(id);
     else if (type === 'partner') word = kinship.partnerWord(r, id);
-    else word = (kind === 'halvsyskon' ? 'halv' : prefixOf(label)) + kinship.siblingWord(id);
+    else word = prefixOf(kind) + kinship.siblingWord(id);
     return STANDARD_LABELS.includes(label.toLowerCase()) ? word : word + ' · ' + label;
   }
 

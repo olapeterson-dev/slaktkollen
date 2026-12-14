@@ -89,7 +89,7 @@ export class Layout {
       const neighbours = [
         ...tree.parents(person).map(x => [x.id, own - 1]),
         ...tree.partners(person).map(x => [x.id, own]),
-        ...tree.siblings(person).map(x => [x.id, own]),
+        ...tree.closeSiblings(person).map(x => [x.id, own]),
         ...tree.children(person).map(x => [x.id, own + 1]),
       ];
       for (const [id, generation] of neighbours) {

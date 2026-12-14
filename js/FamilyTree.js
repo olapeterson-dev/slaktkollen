@@ -17,6 +17,21 @@ export const years = person => {
   return death ? 'd. ' + death : '';
 };
 
+const FULL_SIBLINGS = ['syskon', 'helsyskon', 'biologisk'];
+const PARTIAL_SIBLINGS = ['halvsyskon', 'styvsyskon', 'fostersyskon'];
+
+/**
+ * Vad mitt syskons syskon är för mig. Ett helsyskons halvsyskon är också mitt halvsyskon.
+ * Null om det inte går att veta, t.ex. för ett halvsyskons halvsyskon eller ett eget namn på kopplingen.
+ */
+function combineSiblings(mine, theirs) {
+  const isFull = FULL_SIBLINGS.includes(mine), isTheirsFull = FULL_SIBLINGS.includes(theirs);
+  if (isFull && isTheirsFull) return 'syskon';
+  if (isFull && PARTIAL_SIBLINGS.includes(theirs)) return theirs;
+  if (isTheirsFull && PARTIAL_SIBLINGS.includes(mine)) return mine;
+  return null;
+}
+
 export class FamilyTree {
   /**
    * @param onSave    anropas med (samling, id, post) när något ändras. Posten är null när något tas bort.
@@ -110,8 +125,27 @@ export class FamilyTree {
   /** Bara syskon som kopplats direkt, inte de som räknas ut från gemensamma föräldrar. */
   linkedSiblings(id) { return this.index.siblings[id] || []; }
 
-  /** Alla syskon: först de med gemensamma föräldrar, sedan de som kopplats direkt. */
+  /**
+   * Alla syskon, även syskons syskon: är Anna syskon med Bo och Bo med Eva, så är Anna syskon med Eva.
+   * Ger { id, kind, r }, där r bara finns för syskon som kopplats direkt.
+   */
   siblings(id) {
+    const found = new Map(this.closeSiblings(id).map(s => [s.id, s]));
+    const queue = [...found.values()];
+    while (queue.length) {
+      const sibling = queue.shift();
+      for (const next of this.closeSiblings(sibling.id)) {
+        const kind = combineSiblings(sibling.kind, next.kind);
+        if (next.id === id || found.has(next.id) || !kind) continue;
+        found.set(next.id, { id: next.id, kind });
+        queue.push(found.get(next.id));
+      }
+    }
+    return [...found.values()];
+  }
+
+  /** Närmaste syskonen: först de med gemensamma föräldrar, sedan de som kopplats direkt. */
+  closeSiblings(id) {
     const myParents = this.parents(id).map(x => x.id), found = new Map();
     for (const parent of myParents) {
       for (const child of this.children(parent)) {
