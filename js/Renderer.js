@@ -6,7 +6,7 @@ import { born, years } from './FamilyTree.js';
 import { CARD_WIDTH, CARD_HEIGHT, COUPLE_GAP, MARGIN_X, MARGIN_Y } from './Layout.js';
 
 const NBSP = '\u00a0';   // hårt mellanslag, så att raden med årtal tar plats även när den är tom
-const MIN_ZOOM = .35, MAX_ZOOM = 2;
+const MIN_ZOOM = .1, MAX_ZOOM = 2;   // låg min-zoom så att även stora släkter får plats
 const DRAG_THRESHOLD = 5;
 const HOP_RADIUS = 5;     // bågen där en linje hoppar över en annan   // så många pixlar måste musen flyttas för att räknas som drag och inte klick
 
