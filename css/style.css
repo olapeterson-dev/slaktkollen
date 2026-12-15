@@ -13,6 +13,15 @@
   --m: light-dark(#3a76b8,#6ea4dc);
   --f: light-dark(#c2447a,#e2799f);
   --x: light-dark(#8c948f,#7d8a83);
+  /* Barnlinjernas färger, en per familj (se LINE_COLORS i js/Layout.js). Dämpade, så att korten syns mest. */
+  --l0: light-dark(#44584d,#a9bcb1);
+  --l1: light-dark(#4f6a96,#9db4dc);
+  --l2: light-dark(#7d5a7a,#caa6c6);
+  --l3: light-dark(#687a3a,#b5c78a);
+  --l4: light-dark(#93683c,#d8b083);
+  --l5: light-dark(#3c7676,#8cc4c4);
+  --l6: light-dark(#6a5f96,#b4a8dc);
+  --l7: light-dark(#5c6a74,#a8b6c0);
 }
 
 :root[data-theme=light] {
@@ -286,6 +295,15 @@ main.nosel aside {
   stroke-width: 2.4;
 }
 
+#inner path.c0 { stroke: var(--l0); }
+#inner path.c1 { stroke: var(--l1); }
+#inner path.c2 { stroke: var(--l2); }
+#inner path.c3 { stroke: var(--l3); }
+#inner path.c4 { stroke: var(--l4); }
+#inner path.c5 { stroke: var(--l5); }
+#inner path.c6 { stroke: var(--l6); }
+#inner path.c7 { stroke: var(--l7); }
+
 #inner .lo {
   opacity: .22;
 }
@@ -397,6 +415,19 @@ main.nosel aside {
 .card.sel {
   border: 2px solid var(--acc);
   box-shadow: 0 6px 20px #e4572e33;
+}
+
+.card {
+  transition: opacity .15s;
+}
+
+/* När en person är vald eller under muspekaren: släktingarna syns, resten tonas ner. */
+.card.lo {
+  opacity: .35;
+}
+
+.card.near:not(.sel) {
+  border-color: var(--acc);
 }
 
 .card.dead b {

@@ -7,7 +7,8 @@ import { CARD_WIDTH, CARD_HEIGHT, COUPLE_GAP, MARGIN_X, MARGIN_Y } from './Layou
 
 const NBSP = '\u00a0';   // hårt mellanslag, så att raden med årtal tar plats även när den är tom
 const MIN_ZOOM = .35, MAX_ZOOM = 2;
-const DRAG_THRESHOLD = 5;   // så många pixlar måste musen flyttas för att räknas som drag och inte klick
+const DRAG_THRESHOLD = 5;
+const HOP_RADIUS = 5;     // bågen där en linje hoppar över en annan   // så många pixlar måste musen flyttas för att räknas som drag och inte klick
 
 const middleX = box => box.x + CARD_WIDTH / 2;
 const isBiological = rel => !rel.label || rel.label === 'biologisk';
@@ -51,6 +52,7 @@ export class Renderer {
     this.layout = layout;
     this.dims = { W: 0, H: 0, gens: 0 };   // trädets mått, se Layout.compute
     this.selected = null;
+    this.hovered = null;    // personen under muspekaren, som markeras tillfälligt i stället för den valda
     this.zoom = 1;
     this.dragged = false;   // sant precis när ett drag avslutas, så att det inte också räknas som ett klick
 
@@ -66,6 +68,7 @@ export class Renderer {
   update(selected) {
     this.dims = this.layout.compute();
     this.selected = selected;
+    if (this.hovered && !this.layout.pos[this.hovered]) this.hovered = null;
     this.draw();
   }
 
@@ -80,8 +83,34 @@ export class Renderer {
     this.svg.setAttribute('width', W);
     this.svg.setAttribute('height', H);
 
-    this.svg.innerHTML = this.createDrawing(this.selected).toSvg();
-    this.cards.innerHTML = Object.keys(this.layout.pos).map(id => this.cardHtml(id)).join('');
+    const near = this.near(this.focus());
+    this.svg.innerHTML = this.createDrawing(this.focus()).toSvg();
+    this.cards.innerHTML = Object.keys(this.layout.pos).map(id => this.cardHtml(id, near)).join('');
+  }
+
+  /** Personen som markeras: den under muspekaren, annars den valda. */
+  focus() {
+    return this.hovered ?? this.selected;
+  }
+
+  /** Personen och dess närmaste: föräldrar, partner och barn. Tom om ingen är markerad. */
+  near(id) {
+    if (!id || !this.tree.person(id)) return new Set();
+    const { tree } = this;
+    return new Set([id, ...tree.parents(id), ...tree.partners(id), ...tree.children(id)].map(x => x.id ?? x));
+  }
+
+  /** Markerar personen under muspekaren, eller tar bort markeringen (null), utan att räkna om placeringen. */
+  setHover(id) {
+    if (id === this.hovered) return;
+    this.hovered = id;
+    const focus = this.focus(), near = this.near(focus);
+    this.svg.innerHTML = this.createDrawing(focus).toSvg();
+    for (const card of this.cards.querySelectorAll('.card')) {
+      const id = card.dataset.go;
+      card.classList.toggle('lo', !!focus && !near.has(id));
+      card.classList.toggle('near', near.has(id) && id !== focus);
+    }
   }
 
   /** Alla linjer och texter i trädet. */
@@ -105,76 +134,58 @@ export class Renderer {
     };
   }
 
-  cardHtml(id) {
+  cardHtml(id, near = new Set()) {
     const { x, y } = this.layout.pos[id], { sexClass, name, birthName, years, relation } = this.cardContent(id);
-    return `<button class="card ${sexClass}${id === this.selected ? ' sel' : ''}" data-go="${esc(id)}" style="left:${x}px;top:${y}px">
+    const marks = (id === this.selected ? ' sel' : '') + (near.size && !near.has(id) ? ' lo' : '') +
+      (near.has(id) && id !== this.focus() ? ' near' : '');
+    return `<button class="card ${sexClass}${marks}" data-go="${esc(id)}" style="left:${x}px;top:${y}px">
       <b>${esc(name)}</b>${birthName ? `<small>${esc(birthName)}</small>` : ''}<span>${esc(years || NBSP)}</span>${relation ? `<em>${esc(relation)}</em>` : ''}</button>`;
   }
 
   /* ---------- linjer ---------- */
 
-  /** Linjer från föräldrar ner till deras barn. */
+  /**
+   * Linjer från föräldrar ner till deras barn, längs barnlinjerna som Layout har räknat ut.
+   * Varje barn får en egen linje, så att den kan markeras när barnet är valt. Där en vågrät linje
+   * korsar en lodrät linje från en annan familj ritas en liten båge över den.
+   */
   drawParentLines(drawing) {
-    const { tree, kinship } = this, { pos } = this.layout;
+    const { tree, kinship } = this, { pos, routes } = this.layout;
+    const verticals = verticalLines(routes, pos);
 
-    // Samla barn som har samma föräldrar, så att de delar på en linje.
-    const families = new Map();
-    for (const id in pos) {
-      const links = tree.parents(id).filter(p => pos[p.id]);
-      if (!links.length) continue;
-      const key = links.map(p => p.id).sort().join('|');
-      if (!families.has(key)) families.set(key, { parents: links.map(p => p.id), kids: [] });
-      families.get(key).kids.push({ id, rels: links.map(p => p.r) });
-    }
+    for (const route of routes) {
+      const { parents, kids, startX, startY, barY } = route, color = ' c' + route.color;
+      const rels = kid => tree.parents(kid).filter(p => parents.includes(p.id)).map(p => p.r);
 
-    const lanes = {};   // barnens rad (y) → banor med upptagna sträckor [från, till], se freeLane
-    for (const { parents, kids } of families.values()) {
-      const boxes = parents.map(i => pos[i]).sort((a, b) => a.x - b.x);
-      const parentTop = Math.max(...boxes.map(p => p.y)), parentBottom = parentTop + CARD_HEIGHT;
-      const isCouple = parents.length > 1 && boxes.every(p => p.y === boxes[0].y);
-      const farApart = isCouple && boxes.length === 2 && boxes[1].x - boxes[0].x > CARD_WIDTH + COUPLE_GAP + 1;
-
-      // Var linjen börjar: mellan föräldrarna, eller under en av dem om de inte står intill varandra.
-      let startX = boxes.reduce((sum, p) => sum + p.x + CARD_WIDTH / 2, 0) / boxes.length;
-      let startY = parentBottom;
-      if (farApart) {
-        const parent = parents.slice().sort((a, b) => tree.partners(a).length - tree.partners(b).length)[0];
-        startX = middleX(pos[parent]);
-        startY = pos[parent].y + CARD_HEIGHT;
-      } else if (isCouple) {
-        startY = parentTop + CARD_HEIGHT / 2;
-        // Föräldrar som inte är partner har ingen linje mellan sig, så rita en.
-        const arePartners = parents.some(a => tree.partners(a).some(x => parents.includes(x.id) && x.id !== a));
-        if (!arePartners) {
-          for (let i = 0; i < boxes.length - 1; i++) {
-            drawing.line(`M${boxes[i].x + CARD_WIDTH} ${boxes[i].y + CARD_HEIGHT / 2}H${boxes[i + 1].x}`, 'cp', parents);
-          }
-        }
+      // Föräldrar som inte är partner har ingen linje mellan sig, så rita en.
+      if (route.fromMiddle && !parents.some(a => tree.partners(a).some(x => parents.includes(x.id)))) {
+        const [left, right] = parents.map(p => pos[p]).sort((a, b) => a.x - b.x);
+        drawing.line(`M${left.x + CARD_WIDTH} ${left.y + CARD_HEIGHT / 2}H${right.x}`, 'cp', parents);
       }
 
-      if (!kids.every(k => pos[k.id].y > parentBottom)) {
-        // Ovanligt: något barn står inte under sina föräldrar. Rita raka streck i stället.
-        for (const k of kids) {
-          drawing.line(`M${startX} ${startY}L${middleX(pos[k.id])} ${pos[k.id].y}`, 'dash', [...parents, k.id]);
+      if (!route.direct) {
+        // Ovanligt: något barn står inte raden under sina föräldrar. Rita raka streck i stället.
+        for (const kid of kids) {
+          drawing.line(`M${startX} ${startY}L${middleX(pos[kid])} ${pos[kid].y}`, 'dash' + color, [...parents, kid]);
         }
         continue;
       }
 
-      const kidsTop = Math.min(...kids.map(k => pos[k.id].y)), kidsX = kids.map(k => middleX(pos[k.id]));
-      const lane = freeLane(lanes[kidsTop] ||= [], Math.min(startX, ...kidsX), Math.max(startX, ...kidsX));
-      const turnY = kidsTop - 24 - lane * 12;   // höjden där linjen viker av åt sidan
-      for (const k of kids) {
-        const kidX = middleX(pos[k.id]), kidY = pos[k.id].y, ids = [...parents, k.id];
-        const special = k.rels.find(r => !isBiological(r));
-        drawing.line(`M${startX} ${startY}V${turnY}H${kidX}V${kidY}`, special ? 'dash' : '', ids);
+      const others = verticals.filter(v => v.route !== route && v.y1 < barY - 1 && v.y2 > barY + 1);
+      for (const kid of kids) {
+        const kidX = middleX(pos[kid]), ids = [...parents, kid];
+        const special = rels(kid).find(r => !isBiological(r));
+        const path = `M${startX} ${startY}V${barY}` + hopLine(startX, kidX, barY, others.map(v => v.x)) + `V${pos[kid].y}`;
+        drawing.line(path, (special ? 'dash' : '') + color, ids);
         if (special) {
           const { label } = special, isPrefix = ['adoptiv', 'styv', 'foster'].includes(label);
-          drawing.text(kidX + 7, kidY - 6, isPrefix ? label + kinship.childWord(k.id) : label, 'start', '', ids);
+          drawing.text(kidX + 7, pos[kid].y - 6, isPrefix ? label + kinship.childWord(kid) : label, 'start', '', ids);
         }
       }
-      if (kids.length > 1 || kids[0].rels.every(isBiological)) {
-        const word = kids.length > 1 ? 'barn' : kinship.childWord(kids[0].id);
-        drawing.text(startX + 7, (parentBottom + turnY) / 2 + 4, word, 'start', '', [...parents, ...kids.map(k => k.id)]);
+      if (kids.length > 1 || rels(kids[0]).every(isBiological)) {
+        const word = kids.length > 1 ? 'barn' : kinship.childWord(kids[0]);
+        const parentBottom = Math.max(...parents.map(p => pos[p].y)) + CARD_HEIGHT;
+        drawing.text(startX + 7, (parentBottom + barY) / 2 + 4, word, 'start', '', [...parents, ...kids]);
       }
     }
   }
@@ -192,9 +203,10 @@ export class Renderer {
         drawing.line(`M${left.x + CARD_WIDTH} ${y}H${right.x}`, 'pt' + (r.label === 'skild' ? ' dash' : ''), ids);
         drawing.text((left.x + CARD_WIDTH + right.x) / 2, y - 8, label, 'middle', 'pt', ids);
       } else {
-        // De står inte intill varandra: rita en båge ovanför korten.
+        // De står inte intill varandra: rita en båge ovanför korten. Den går ner en bit vid sidan av
+        // kortens mitt, där linjen från föräldrarna kommer in.
         const y = Math.min(a.y, b.y) - 12;
-        drawing.line(`M${middleX(left)} ${left.y}V${y}H${middleX(right)}V${right.y}`, 'pt dash', ids);
+        drawing.line(`M${left.x + CARD_WIDTH * .75} ${left.y}V${y}H${right.x + CARD_WIDTH * .25}V${right.y}`, 'pt dash', ids);
         drawing.text((left.x + right.x) / 2 + CARD_WIDTH / 2, y - 6, label, 'middle', 'pt', ids);
       }
     }
@@ -266,6 +278,16 @@ export class Renderer {
 
   listenForZoomAndDrag() {
     const { view } = this;
+
+    // Muspekaren över ett kort markerar personen och de närmaste. Bara med mus, inte med finger.
+    this.cards.addEventListener('pointerover', e => {
+      if (e.pointerType !== 'mouse' || view.classList.contains('drag')) return;
+      const card = e.target.closest?.('.card');
+      if (card) this.setHover(card.dataset.go);
+    });
+    this.cards.addEventListener('pointerout', e => {
+      if (e.pointerType === 'mouse' && !e.relatedTarget?.closest?.('.card')) this.setHover(null);
+    });
     view.addEventListener('wheel', e => {
       if (!e.ctrlKey && !e.metaKey) return;   // vanlig scrollning
       e.preventDefault();
@@ -299,15 +321,33 @@ export class Renderer {
   }
 }
 
+/** Alla lodräta delar av barnlinjerna: { route, x, y1, y2 }. */
+function verticalLines(routes, pos) {
+  const lines = [];
+  for (const route of routes) {
+    if (!route.direct) continue;
+    lines.push({ route, x: route.startX, y1: route.startY, y2: route.barY });
+    for (const kid of route.kids) lines.push({ route, x: middleX(pos[kid]), y1: route.barY, y2: pos[kid].y });
+  }
+  return lines;
+}
+
 /**
- * Hittar första lediga banan för en vågrät linje mellan x1 och x2, så att linjer från olika
- * familjer inte ritas på varandra. Det finns fem banor. Är alla upptagna används den första.
+ * En vågrät linje från x1 till x2 på höjden y, som SVG-kommandon efter att pennan står i (x1, y).
+ * Där en annan linje korsar (crossings är deras x) ritas en liten båge över den.
  */
-function freeLane(lanes, x1, x2) {
-  const isTaken = lane => (lanes[lane] || []).some(([a, b]) => x1 < b + 14 && x2 > a - 14);
-  let lane = 0;
-  while (lane < 5 && isTaken(lane)) lane++;
-  if (lane >= 5) lane = 0;
-  (lanes[lane] ||= []).push([x1, x2]);
-  return lane;
+export function hopLine(x1, x2, y, crossings) {
+  const dir = Math.sign(x2 - x1);
+  if (!dir) return '';
+  const hops = crossings
+    .filter(x => (x - x1) * dir > HOP_RADIUS + 1 && (x2 - x) * dir > HOP_RADIUS + 1)
+    .sort((a, b) => (a - b) * dir);
+  let path = '';
+  let last = -Infinity;
+  for (const x of hops) {
+    if (Math.abs(x - last) < 2 * HOP_RADIUS + 2) continue;   // två linjer tätt intill: en båge räcker
+    path += `H${x - dir * HOP_RADIUS}A${HOP_RADIUS} ${HOP_RADIUS} 0 0 ${dir > 0 ? 1 : 0} ${x + dir * HOP_RADIUS} ${y}`;
+    last = x;
+  }
+  return path + `H${x2}`;
 }

@@ -1,7 +1,7 @@
 // Gör en bild (PNG) av hela trädet, oavsett vad som syns på skärmen.
 // Bilden ritas på en canvas med samma placering och linjer som på sidan, och alltid i ljusa färger.
 
-import { CARD_WIDTH, CARD_HEIGHT, MARGIN_X, MARGIN_Y } from './Layout.js';
+import { CARD_WIDTH, CARD_HEIGHT, LINE_COLORS, MARGIN_X, MARGIN_Y } from './Layout.js';
 
 const PADDING = 60;                // tom kant runt trädet
 const BEST_SCALE = 2;              // dubbel storlek, så att texten är skarp när man zoomar in
@@ -39,7 +39,7 @@ export async function createTreeImage(renderer) {
     ctx.translate(PADDING - MARGIN_X, PADDING - MARGIN_Y);
 
     const drawing = renderer.createDrawing(null);
-    drawing.lines.forEach(line => drawLine(ctx, line));
+    drawing.lines.forEach(line => drawLine(ctx, line, colors));
     drawing.texts.forEach(text => drawLabel(ctx, text, colors));
     for (const id in layout.pos) drawCard(ctx, renderer.cardContent(id), layout.pos[id], colors);
 
@@ -61,14 +61,16 @@ function readColors() {
   const colors = {
     background: read('--cv'), card: read('--card'), border: read('--line'), text: read('--ink'), muted: read('--mut'),
     accent: read('--acc'), m: read('--m'), f: read('--f'), other: read('--x'),
+    lines: Array.from({ length: LINE_COLORS }, (_, i) => read('--l' + i)),
   };
   probe.remove();
   return colors;
 }
 
-function drawLine(ctx, { path, className }) {
+function drawLine(ctx, { path, className }, colors) {
   const classes = className.split(' '), isPartner = classes.includes('pt');
-  ctx.strokeStyle = isPartner ? PARTNER_COLOR : LINE_COLOR;
+  const family = classes.map(c => c.match(/^c(\d+)$/)?.[1]).find(Boolean);   // barnlinjens färg, se --l0 … i css/style.css
+  ctx.strokeStyle = isPartner ? PARTNER_COLOR : family != null ? colors.lines[family] : LINE_COLOR;
   ctx.lineWidth = isPartner ? 2.6 : 2.4;
   ctx.lineJoin = 'round';
   ctx.setLineDash(DASHES[classes.find(c => DASHES[c])] || []);

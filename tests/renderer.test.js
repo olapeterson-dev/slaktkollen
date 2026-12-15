@@ -1,16 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from './helpers/app.js';
-import { createOriginal } from './helpers/original.js';
-import { allTrees, bigFamily, buildTree } from './helpers/trees.js';
+import { bigFamily, buildTree } from './helpers/trees.js';
 
-test('kort och linjer ritas exakt som i originalet, med och utan vald person', () => {
-  for (const [name, tree] of allTrees()) {
-    const now = createApp(tree), original = createOriginal(tree);
-    for (const selected of [null, ...Object.keys(tree.persons)]) {
-      assert.deepEqual(now.draw(selected), original.draw(selected), `${name}, vald: ${selected}`);
-    }
-  }
+test('den valda personens närmaste markeras och resten tonas ner', () => {
+  const { cards, lines } = createApp(bigFamily()).draw('far');
+  const marks = id => cards.match(new RegExp(`class="card [^"]*" data-go="${id}"`))[0];
+  for (const near of ['farfar', 'farmor', 'mor', 'farsNya', 'jag', 'syster', 'halvbror']) assert.match(marks(near), / near"/, near);
+  for (const far of ['morfar', 'kusin', 'son']) assert.match(marks(far), / lo"/, far);
+  assert.match(marks('far'), / sel"/);
+  assert.ok(lines.includes(' hi"') && lines.includes(' lo"'));
+});
+
+test('barnlinjerna får olika färger', () => {
+  const { lines } = createApp(bigFamily()).draw(null);
+  assert.ok(new Set(lines.match(/ c\d"/g)).size >= 3);
 });
 
 test('varje person får ett kort, och den valda markeras', () => {

@@ -1,45 +1,57 @@
-// Beräknar var varje persons kort ska stå i trädet.
+// Beräknar var varje persons kort ska stå i trädet, och på vilken höjd varje familjs barnlinje går.
 //
-// Så här går det till:
-//  1. Personer som hänger ihop får en generation var: föräldrar raden ovanför, barn raden under.
-//  2. Varje rad delas in i syskongrupper, och grupper som är ihopgifta bildar kedjor (rowTopology).
-//  3. Raderna placeras om och om igen, uppifrån och ner och sedan nerifrån och upp, så att
-//     barn hamnar under sina föräldrar och föräldrar ovanför sina barn (placeRow).
-//
-// Stegens ordning och alla avstånd påverkar resultatet. Ändra försiktigt och kör testerna.
+// Så här går det till, för varje släkt som hänger ihop:
+//  1. Alla får en generation: föräldrar raden ovanför, barn raden under. Samma generation står på samma höjd.
+//  2. Ordningen på varje rad bestäms gren för gren (LayoutOrder.js). Där det finns ett val, t.ex. vilken
+//     förälder som står till vänster, provas båda hållen och det som ger minst korsningar behålls.
+//  3. Platsen i sidled räknas ut med ordningen som villkor (LayoutSolver.js): partner står ihop, syskon
+//     samlade, olika familjer en bit isär, och en gren håller sin egen yta. Inom det dras föräldrar och
+//     barn mot varandra så att linjerna blir korta.
+//  4. Varje familjs vågräta barnlinje får en egen höjd mellan raderna, och avståndet mellan raderna
+//     växer när många linjer ska få plats.
 
-import { yr } from './utils.js';
+import { buildFamilies, baseOrder, countCrossings, Orderer } from './LayoutOrder.js';
+import { satisfy, reaches } from './LayoutSolver.js';
 
 // Alla mått är i pixlar vid 100 % zoom.
 export const CARD_WIDTH = 170;
 export const CARD_HEIGHT = 86;
-export const COUPLE_GAP = 72;    // mellan två partner
-export const MARGIN_X = 900;     // tom yta runt trädet, så att det går att dra åt alla håll
+export const COUPLE_GAP = 40;      // mellan två partner
+export const SIBLING_GAP = 32;     // mellan syskon
+export const FAMILY_GAP = 120;     // mellan olika familjer och kusingrupper på samma rad
+export const BRANCH_GAP = 32;      // minsta avstånd mellan en gren och kort på andra rader bredvid den
+export const TREE_GAP = 240;       // mellan släkter som inte hänger ihop alls
+export const GENERATION_GAP = 140; // minsta luften mellan två rader
+export const LINE_SPACING = 16;    // mellan två barnlinjer på olika höjd
+export const LINE_MARGIN = 44;     // från korten till närmaste barnlinje, så att texten "barn" får plats
+export const LINE_COLORS = 8;      // antal färger på barnlinjerna, se --l0 … --l7 i css/style.css
+export const MARGIN_X = 900;       // tom yta runt trädet, så att det går att dra åt alla håll
 export const MARGIN_Y = 500;
-const SIBLING_GAP = 40;          // mellan andra kort i samma block
-const BLOCK_GAP = 60;            // mellan block på samma rad
-const FAMILY_GAP = 120;          // mellan släkter som inte hänger ihop
-const ROW_HEIGHT = CARD_HEIGHT + 92;
+
+const ROUNDS = 80;                 // varv när platserna i sidled räknas ut
+const MAX_ORDER_TRIES = 600;       // högst så många ordningar provas för en släkt
+const MAX_ORDER_MS = 200;          // och högst så lång tid, så att stora träd inte blir sega att ändra i
+const PULL_PARENT = 1, PULL_CHILD = 1, PULL_SIBLING = 8;   // hur hårt föräldrar, barn och syskon dras mot sin plats
 
 /** Medelvärde, eller null för en tom lista. */
 const avg = list => list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : null;
-/** Samma nyckel oavsett vilken ordning personerna anges i. */
-const pairKey = (a, b) => [a, b].sort().join('|');
 
 export class Layout {
   constructor(tree) {
     this.tree = tree;
-    this.pos = {};   // id → { x, y } för kortets övre vänstra hörn
+    this.pos = {};      // id → { x, y } för kortets övre vänstra hörn
+    this.routes = [];   // barnlinjerna, se route()
   }
 
   /**
-   * Räknar ut this.pos för alla personer. Returnerar trädets mått: W och H med marginaler,
+   * Räknar ut this.pos och this.routes för alla personer. Returnerar trädets mått: W och H med marginaler,
    * cw och ch utan marginaler, och gens som är antalet generationer.
    */
   compute() {
     const { tree } = this;
     tree.reindex();
     this.pos = {};
+    this.routes = [];
     const ids = Object.values(tree.persons).sort((a, b) => (a.created || 0) - (b.created || 0)).map(p => p.id);
     const home = tree.home();
     const seen = new Set();
@@ -48,38 +60,36 @@ export class Layout {
     // Varje varv placerar en släkt som hänger ihop. "Jag" och min släkt kommer först.
     for (const start of home ? [home, ...ids] : ids) {
       if (seen.has(start)) continue;
-      const family = this.collectFamily(start, seen);
-      const { members, gen, gens, cx } = family;
-      maxGen = Math.max(maxGen, gens.length);
-      this.placeFamily(family);
+      const { members, gen } = this.collectFamily(start, seen);
+      const families = buildFamilies(tree, members);
+      const rows = this.chooseOrder(start, members, gen, families);
+      const x = this.placeInRows(rows, gen, families);
+      const { routes, rowTop, height } = this.route(members, gen, x);
 
-      const minX = Math.min(...members.map(i => cx[i] - CARD_WIDTH / 2));
-      const maxX = Math.max(...members.map(i => cx[i] + CARD_WIDTH / 2));
-      for (const i of members) {
-        this.pos[i] = {
-          x: cx[i] - CARD_WIDTH / 2 - minX + offset + MARGIN_X,
-          y: (gen[i] - gens[0]) * ROW_HEIGHT + MARGIN_Y,
-        };
+      const minX = Math.min(...members.map(i => x[i])), maxX = Math.max(...members.map(i => x[i] + CARD_WIDTH));
+      const dx = offset - minX + MARGIN_X;
+      for (const i of members) this.pos[i] = { x: x[i] + dx, y: rowTop[gen[i]] + MARGIN_Y };
+      for (const r of routes) {
+        r.startX += dx; r.x1 += dx; r.x2 += dx; r.kidXs = r.kidXs.map(k => k + dx);
+        r.startY += MARGIN_Y; r.barY += MARGIN_Y;
+        this.routes.push(r);
       }
-      offset += maxX - minX + FAMILY_GAP;
-      maxH = Math.max(maxH, (gens.length - 1) * ROW_HEIGHT + CARD_HEIGHT);
+      offset += maxX - minX + TREE_GAP;
+      maxH = Math.max(maxH, height);
+      maxGen = Math.max(maxGen, new Set(Object.values(gen)).size);
     }
 
     const empty = !Object.keys(this.pos).length;
     return {
-      W: empty ? 0 : offset - FAMILY_GAP + 2 * MARGIN_X,
+      W: empty ? 0 : offset - TREE_GAP + 2 * MARGIN_X,
       H: empty ? 0 : maxH + 2 * MARGIN_Y,
-      cw: Math.max(0, offset - FAMILY_GAP),
+      cw: Math.max(0, offset - TREE_GAP),
       ch: maxH,
       gens: maxGen,
     };
   }
 
-  /**
-   * Hittar alla som hänger ihop med start och ger dem en generation.
-   * gen: id → generation, gens: generationerna uppifrån och ner, rows: personerna per generation,
-   * cx: id → kortets mitt i x-led (fylls i av placeRow).
-   */
+  /** Hittar alla som hänger ihop med start och ger dem en generation: id → generation. */
   collectFamily(start, seen) {
     const { tree } = this;
     const gen = { [start]: 0 }, members = [start], queue = [start];
@@ -100,333 +110,313 @@ export class Layout {
         queue.push(id);
       }
     }
-    const gens = [...new Set(members.map(i => gen[i]))].sort((a, b) => a - b);
-    const rows = gens.map(G => members.filter(i => gen[i] === G));
-    const topology = rows.map(row => this.rowTopology(row, gen));
-    return { members, gen, gens, rows, topology, cx: {} };
-  }
-
-  /** Placerar alla rader, flera gånger om, så att varje rad rättar sig efter raderna intill. */
-  placeFamily(family) {
-    const { tree } = this, { gen, gens, rows, cx } = family;
-    const centerOf = (relatives, generation) =>
-      avg(relatives.filter(p => gen[p.id] === generation && cx[p.id] != null).map(p => cx[p.id]));
-    const overParents = (row, i) => centerOf(tree.parents(i), gens[row] - 1);
-    const overChildren = (row, i) => centerOf(tree.children(i), gens[row] + 1);
-
-    const down = () => {
-      for (let row = 1; row < rows.length; row++) {
-        this.placeRow(family, row, i => overParents(row, i) ?? overChildren(row, i));
-      }
-    };
-    const up = () => {
-      for (let row = rows.length - 2; row >= 0; row--) {
-        this.placeRow(family, row, i => overChildren(row, i) ?? overParents(row, i));
-      }
-    };
-
-    rows.forEach((_, row) => this.placeRow(family, row, () => null));
-    for (let round = 0; round < 5; round++) {
-      down();
-      up();
-    }
+    // Personerna i den ordning de lades till, så att resultatet inte beror på var vi började leta.
+    const created = id => tree.person(id).created || 0;
+    members.sort((a, b) => created(a) - created(b));
+    return { members, gen };
   }
 
   /**
-   * Syskonens grundordning: som de lades till, men de med känt födelseår i åldersordning.
-   * Användarens egen ordning (ord, från Flytta vänster/höger) går före.
+   * Ordningen på varje rad, med så få korsningar som möjligt. Börjar med de vanliga valen och vänder
+   * sedan på ett val i taget. En ändring behålls bara om den ger färre korsningar.
    */
-  baseOrder(members) {
-    const person = id => this.tree.person(id);
-    const list = members.slice().sort((a, b) => (person(a).created || 0) - (person(b).created || 0));
-
-    // Sortera bara de platser där födelseåret är känt. Övriga står kvar.
-    const places = list.map((id, i) => yr(person(id).birth) ? i : -1).filter(i => i >= 0);
-    const byAge = places.map(i => list[i]).sort((a, b) => +yr(person(a).birth) - +yr(person(b).birth));
-    places.forEach((place, k) => list[place] = byAge[k]);
-
-    if (list.some(id => person(id).ord != null)) {
-      const key = new Map(list.map((id, i) => [id, person(id).ord != null ? +person(id).ord : i * 10]));
-      list.sort((a, b) => key.get(a) - key.get(b));
-    }
-    return list;
-  }
-
-  /**
-   * Delar in en rad i syskongrupper och ser hur grupperna är ihopgifta. Returnerar
-   *  chains:  listor av grupper som ska stå intill varandra,
-   *  links:   grupp → [{ to, a, b }], där a i gruppen hör ihop med b i gruppen to,
-   *  couples: nycklar (pairKey) för alla par på raden.
-   * En grupp är { m: syskonen, att: { syskon: [ingifta partner] } }.
-   */
-  rowTopology(row, gen) {
-    const { tree } = this, inRow = new Set(row);
-
-    // 1. Slå ihop personer som delar förälder eller är kopplade som syskon (union-find).
-    const root = {};
-    row.forEach(i => root[i] = i);
-    const find = i => root[i] === i ? i : (root[i] = find(root[i]));
-    const union = (a, b) => { a = find(a); b = find(b); if (a !== b) root[b] = a; };
-    const byParent = {};
-    for (const i of row) for (const p of tree.parents(i)) (byParent[p.id] ||= []).push(i);
-    for (const kids of Object.values(byParent)) for (const kid of kids.slice(1)) union(kids[0], kid);
-    for (const i of row) for (const s of tree.linkedSiblings(i)) if (inRow.has(s.id)) union(i, s.id);
-
-    const membersOf = {};
-    for (const i of row) (membersOf[find(i)] ||= []).push(i);
-    let groups = Object.values(membersOf).map(m => ({ m, att: {} }));
-    const groupOf = {};
-    groups.forEach(group => group.m.forEach(i => groupOf[i] = group));
-
-    // 2. Hitta alla par: partner, och föräldrar som har barn ihop.
-    const pairs = [], couples = new Set();
-    const addPair = (a, b) => {
-      if (!inRow.has(a) || !inRow.has(b) || a === b) return;
-      const key = pairKey(a, b);
-      if (couples.has(key)) return;
-      couples.add(key);
-      pairs.push([a, b]);
+  chooseOrder(start, members, gen, families) {
+    const flips = {};
+    const attempt = () => {
+      const orderer = new Orderer(this.tree, families, gen, flips);
+      const rows = orderer.run(start, members);
+      return { rows, keys: orderer.keys, cost: countCrossings(this.tree, rows, gen) };
     };
-    for (const i of row) {
-      for (const p of tree.partners(i)) addPair(i, p.id);
-      for (const c of tree.children(i)) for (const p of tree.parents(c.id)) addPair(i, p.id);
-    }
-
-    // 3. En ensam person med en enda partner hängs på partnerns grupp (absorbed).
-    const hasParentsAbove = i => tree.parents(i).some(p => gen[p.id] === gen[i] - 1);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const group of groups) {
-        if (group.absorbed || group.m.length !== 1 || Object.keys(group.att).length) continue;
-        const single = group.m[0];
-        const others = [...new Set(pairs.filter(pair => pair.includes(single)).map(([a, b]) => a === single ? b : a))]
-          .filter(o => groupOf[o] !== group);
-        if (others.length !== 1) continue;
-        const other = others[0], target = groupOf[other];
-        if (target.absorbed) continue;
-        // Två ensamma: den som har föräldrar ovanför behåller sin plats, annars mannen.
-        if (target.m.length === 1 && (hasParentsAbove(single) ||
-          (!hasParentsAbove(other) && tree.sex(single) === 'm' && tree.sex(other) !== 'm'))) continue;
-        (target.att[other] ||= []).push(single);
-        group.absorbed = true;
-        groupOf[single] = target;
-        changed = true;
+    const started = Date.now();
+    let best = attempt(), tries = 1;
+    for (let round = 0; round < 3 && best.cost > 0; round++) {
+      let improved = false;
+      for (const key of [...best.keys]) {
+        if (tries++ >= MAX_ORDER_TRIES || Date.now() - started > MAX_ORDER_MS) break;
+        flips[key] = !flips[key];
+        const next = attempt();
+        if (next.cost < best.cost) {
+          best = next;
+          improved = true;
+        } else flips[key] = !flips[key];
       }
+      if (!improved) break;
     }
-    groups = groups.filter(group => !group.absorbed);
-
-    // 4. Länka grupper som är ihopgifta med varandra.
-    const links = new Map(groups.map(group => [group, []]));
-    for (const [a, b] of pairs) {
-      const A = groupOf[a], B = groupOf[b];
-      if (A !== B && links.has(A) && links.has(B) && A.m.includes(a) && B.m.includes(b)) {
-        links.get(A).push({ to: B, a, b });
-        links.get(B).push({ to: A, a: b, b: a });
-      }
-    }
-
-    // 5. Gör en kedja av varje uppsättning länkade grupper. Börja i en ände, där det finns minst länkar.
-    const chains = [], visited = new Set();
-    const degree = group => new Set(links.get(group).map(e => e.to)).size;
-    for (const first of groups) {
-      if (visited.has(first)) continue;
-      const linked = [], stack = [first];
-      visited.add(first);
-      while (stack.length) {
-        const group = stack.pop();
-        linked.push(group);
-        for (const e of links.get(group)) if (!visited.has(e.to)) { visited.add(e.to); stack.push(e.to); }
-      }
-      let current = linked.reduce((best, group) => degree(group) < degree(best) ? group : best, linked[0]);
-      const chain = [current], used = new Set([current]);
-      while (chain.length < linked.length) {
-        current = links.get(current).map(e => e.to).find(t => !used.has(t)) || linked.find(t => !used.has(t));
-        chain.push(current);
-        used.add(current);
-      }
-      chains.push(chain);
-    }
-    return { chains, links, couples };
+    return best.rows;
   }
 
   /**
-   * Placerar en rad, dvs. fyller i cx för alla på raden.
-   * want(id) är var personens mitt helst ska hamna, eller null om det inte spelar någon roll.
+   * Platsen i sidled för varje kort, när ordningen på raderna är bestämd: id → x för vänsterkanten.
+   * Kort som står ihop (partner) blir en enhet. Villkoren håller ordningen och avstånden.
    */
-  placeRow(family, row, want) {
-    const { cx } = family;
-    const blocks = family.topology[row].chains.map((chain, i) => this.buildBlock(family, row, chain, i, want));
-    blocks.sort((a, b) => a.key - b.key);
+  placeInRows(rows, gen, families) {
+    const { tree } = this;
+    const units = [], unitOf = {}, offsetOf = {};
+    const together = (a, b) => tree.partners(a).some(p => p.id === b) ||
+      tree.children(a).some(c => tree.parents(c.id).some(p => p.id === b));
 
-    // Alla kort på raden från vänster, med avstånd till kortet före och önskad vänsterkant.
-    const cards = [];
-    blocks.forEach((block, nr) => block.items.forEach((id, i) => {
-      const center = want(id);
-      cards.push({
-        id,
-        gap: i ? block.rel[i] - block.rel[i - 1] - CARD_WIDTH : (nr ? BLOCK_GAP : 0),
-        left: center == null ? null : center - CARD_WIDTH / 2,
-      });
+    // Enheter: kort i följd som är partner, eller föräldrar till samma barn.
+    const rowUnits = new Map();
+    for (const row of [...rows.keys()].sort((a, b) => a - b)) {
+      const list = [];
+      let previous = null;
+      for (const id of rows.get(row)) {
+        if (previous && together(previous, id)) {
+          const unit = list[list.length - 1];
+          offsetOf[id] = unit.width + COUPLE_GAP;
+          unit.width += COUPLE_GAP + CARD_WIDTH;
+          unit.ids.push(id);
+          unitOf[id] = unit.index;
+        } else {
+          const unit = { index: units.length, row, ids: [id], width: CARD_WIDTH };
+          units.push(unit);
+          list.push(unit);
+          unitOf[id] = unit.index;
+          offsetOf[id] = 0;
+        }
+        previous = id;
+      }
+      rowUnits.set(row, list);
+    }
+
+    // Syskon (och deras partner) står närmare varandra än olika familjer.
+    const birthOf = id => families.birth[id];
+    const siblings = (a, b) => a.ids.some(i => birthOf(i) && b.ids.some(j => birthOf(j) === birthOf(i)));
+
+    const constraints = [], outgoing = units.map(() => []), springs = [];
+    const require = (left, right, distance) => {
+      const c = { left, right, distance };
+      constraints.push(c);
+      outgoing[left].push(c);
+    };
+    for (const list of rowUnits.values()) {
+      for (let i = 1; i < list.length; i++) {
+        const a = list[i - 1], b = list[i], close = siblings(a, b);
+        require(a.index, b.index, a.width + (close ? SIBLING_GAP : FAMILY_GAP));
+        if (close) springs.push([a.index, b.index, a.width + SIBLING_GAP]);
+      }
+    }
+    for (const [left, right, distance] of this.branchConstraints(rows, gen, families, rowUnits, unitOf, units)) {
+      if (!reaches(outgoing, right, left)) require(left, right, distance);
+    }
+
+    // Startläge: varje rad tätt packad och centrerad kring noll.
+    let x = units.map(() => 0);
+    for (const list of rowUnits.values()) {
+      let at = 0;
+      for (const unit of list) {
+        x[unit.index] = at;
+        at += unit.width + FAMILY_GAP;
+      }
+      list.forEach(unit => x[unit.index] -= at / 2);
+    }
+
+    // Familjer med föräldrar och barn som syns, för att dra dem mot varandra.
+    const links = families.list.filter(f => f.parents.length && f.kids.length);
+    // Barn dras hårdare mot föräldrar med en stor släkt ovanför sig. Då står huvudgrenen kvar rakt,
+    // och en liten ingift familj får en längre linje i stället.
+    const lineage = new Map(links.map(f => {
+      const above = new Set(f.parents.flatMap(p => [...tree.ancestors(p).keys()]));
+      return [f, above.size];
     }));
+    const center = id => x[unitOf[id]] + offsetOf[id] + CARD_WIDTH / 2;
 
-    // Par sitter ihop i klungor. En klunga står där dess kort i medeltal vill stå (sum / n).
-    // Krockar den med klungan till vänster slås de ihop och får en gemensam plats.
-    const clusters = [];
-    for (const card of cards) {
-      const previous = clusters[clusters.length - 1];
-      if (previous && card.gap === COUPLE_GAP) {
-        const offset = previous.width + COUPLE_GAP;
-        previous.ids.push(card.id);
-        previous.offsets.push(offset);
-        previous.width = offset + CARD_WIDTH;
-        if (card.left != null) { previous.sum += card.left - offset; previous.n++; }
-        if (previous.n) previous.x = previous.sum / previous.n;
+    for (let round = 0; round < ROUNDS; round++) {
+      const sum = units.map(() => 0), weight = units.map(() => 0);
+      const pull = (unit, wanted, w) => { sum[unit] += wanted * w; weight[unit] += w; };
+      for (const f of links) {
+        const parentCenter = avg(f.parents.map(center)), kidCenter = avg(f.kids.map(center));
+        for (const unit of new Set(f.parents.map(p => unitOf[p]))) pull(unit, x[unit] + kidCenter - parentCenter, PULL_PARENT);
+        // Dragningen flyttar barnens medelpunkt, så den delas mellan barnen.
+        const kidUnits = new Set(f.kids.map(k => unitOf[k]));
+        for (const unit of kidUnits) pull(unit, x[unit] + parentCenter - kidCenter, PULL_CHILD * lineage.get(f) / kidUnits.size);
+      }
+      for (const [a, b, distance] of springs) {
+        pull(b, x[a] + distance, PULL_SIBLING);
+        pull(a, x[b] - distance, PULL_SIBLING);
+      }
+      const targets = units.map((_, i) => weight[i] ? sum[i] / weight[i] : x[i]);
+      x = satisfy(units.length, constraints, targets, weight.map(w => w || .01));
+    }
+
+    const result = {};
+    for (const id in unitOf) result[id] = x[unitOf[id]] + offsetOf[id];
+    return result;
+  }
+
+  /**
+   * Villkor som ger en gren sin egen yta: en person med partner och alla ättlingar under sig.
+   * Kort på andra rader bredvid grenen får inte stå inom grenens bredd.
+   * Gäller bara grenar som inte är ihopgifta med andra släkter längre ner, och där inga andra linjer korsar grenen.
+   */
+  branchConstraints(rows, gen, families, rowUnits, unitOf, units) {
+    const { tree } = this, result = [];
+    const index = {};
+    for (const ids of rows.values()) ids.forEach((id, i) => index[id] = i);
+
+    for (const id of Object.keys(index)) {
+      const top = units[unitOf[id]];
+      if (!(families.own[id] || []).some(f => f.kids.length)) continue;
+
+      // Grenen: enheten personen står i, och alla ättlingar med partner.
+      const branch = new Set(top.ids), queue = [...top.ids];
+      let independent = true;
+      while (queue.length && independent) {
+        const person = queue.shift();
+        for (const child of tree.children(person)) {
+          if (branch.has(child.id) || !(child.id in index)) continue;
+          if (tree.parents(child.id).some(p => !branch.has(p.id))) { independent = false; break; }
+          branch.add(child.id);
+          queue.push(child.id);
+          for (const partner of tree.partners(child.id)) {
+            if (families.birth[partner.id]) { independent = false; break; }
+            branch.add(partner.id);
+          }
+        }
+      }
+      if (!independent || branch.size === top.ids.length) continue;
+
+      // Grenens del av varje rad måste vara sammanhängande.
+      const parts = new Map();
+      for (const member of branch) {
+        const row = gen[member];
+        if (!parts.has(row)) parts.set(row, []);
+        parts.get(row).push(index[member]);
+      }
+      const ranges = new Map();
+      let ok = true;
+      for (const [row, list] of parts) {
+        const min = Math.min(...list), max = Math.max(...list);
+        if (max - min + 1 !== list.length) ok = false;
+        ranges.set(row, [min, max]);
+      }
+      // Inga andra familjers linjer får gå tvärs över grenen.
+      for (const [row, [min, max]] of ranges) {
+        const below = ranges.get(row + 1);
+        if (!below || !ok) continue;
+        for (const kid of rows.get(row + 1) || []) {
+          if (branch.has(kid)) continue;
+          const side = (i, [a, b]) => i < a ? -1 : i > b ? 1 : 0;
+          for (const p of tree.parents(kid)) {
+            if (branch.has(p.id) || gen[p.id] !== row) continue;
+            if (side(index[p.id], [min, max]) !== side(index[kid], below)) ok = false;
+          }
+        }
+      }
+      if (!ok) continue;
+
+      const unitsIn = (row, [min, max]) => [units[unitOf[rows.get(row)[min]]], units[unitOf[rows.get(row)[max]]]];
+      for (const [row, range] of ranges) {
+        const list = rowUnits.get(row), [first, last] = unitsIn(row, range);
+        const before = list[list.indexOf(first) - 1], after = list[list.indexOf(last) + 1];
+        for (const [other, otherRange] of ranges) {
+          if (other === row) continue;
+          const [otherFirst, otherLast] = unitsIn(other, otherRange);
+          if (before) result.push([before.index, otherFirst.index, before.width + BRANCH_GAP]);
+          if (after) result.push([otherLast.index, after.index, otherLast.width + BRANCH_GAP]);
+        }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Barnlinjerna och radernas höjd. Varje familj (föräldrar och deras gemensamma barn) får en linje:
+   * lodrätt ner från föräldrarna, vågrätt på en egen höjd (barY) och lodrätt ner till varje barn.
+   * Linjer som överlappar i sidled får olika höjd, i den ordning som ger minst korsningar.
+   */
+  route(members, gen, x) {
+    const { tree } = this;
+    const groups = new Map();
+    for (const id of members) {
+      const parents = tree.parents(id).map(p => p.id).filter(p => p in x);
+      if (!parents.length) continue;
+      const key = parents.slice().sort().join('|');
+      if (!groups.has(key)) groups.set(key, { parents, kids: [] });
+      groups.get(key).kids.push(id);
+    }
+
+    const middle = id => x[id] + CARD_WIDTH / 2;
+    const routes = [];
+    for (const { parents, kids } of groups.values()) {
+      const row = Math.max(...parents.map(p => gen[p]));
+      const direct = parents.every(p => gen[p] === row) && kids.every(k => gen[k] === row + 1);
+      const sorted = parents.slice().sort((a, b) => x[a] - x[b]);
+      const isCouple = sorted.length === 2 && direct && x[sorted[1]] - x[sorted[0]] <= CARD_WIDTH + COUPLE_GAP + 1;
+      let startX, fromMiddle = false;
+      if (isCouple) {
+        startX = (middle(sorted[0]) + middle(sorted[1])) / 2;
+        fromMiddle = true;
       } else {
-        const cluster = {
-          ids: [card.id], offsets: [0], width: CARD_WIDTH, gap: card.gap,
-          sum: card.left != null ? card.left : 0, n: card.left != null ? 1 : 0,
-        };
-        if (cluster.n) cluster.x = cluster.sum / cluster.n;
-        else cluster.x = previous ? previous.x + previous.width + cluster.gap : 0;
-        clusters.push(cluster);
+        // Föräldrarna står inte ihop: börja under den som har minst andra partner.
+        const parent = parents.slice().sort((a, b) => tree.partners(a).length - tree.partners(b).length)[0];
+        startX = middle(parent);
       }
-      while (clusters.length > 1) {
-        const a = clusters[clusters.length - 2], b = clusters[clusters.length - 1];
-        if (b.x >= a.x + a.width + b.gap) break;
-        const offset = a.width + b.gap;
-        b.ids.forEach((id, k) => { a.ids.push(id); a.offsets.push(offset + b.offsets[k]); });
-        a.sum += b.sum - offset * b.n;
-        a.n += b.n;
-        a.width = offset + b.width;
-        if (a.n) a.x = a.sum / a.n;
-        clusters.pop();
-      }
-    }
-    for (const c of clusters) c.ids.forEach((id, k) => cx[id] = c.x + c.offsets[k] + CARD_WIDTH / 2);
-  }
-
-  /**
-   * Gör ett block av en kedja: korten i ordning (items), deras plats i blocket (rel)
-   * och ett värde att sortera blocken på raden efter (key).
-   */
-  buildBlock(family, row, chain, index, want) {
-    const { cx } = family, { links, couples } = family.topology[row];
-    const wantedCenter = group => avg(group.m.map(want).filter(v => v != null));
-
-    let groups = chain.slice();
-    if (groups.length > 1) {
-      const first = wantedCenter(groups[0]), last = wantedCenter(groups[groups.length - 1]);
-      if (first != null && last != null && first > last) groups.reverse();
-    }
-
-    const items = [];
-    groups.forEach((group, k) => {
-      // Personen i gruppen som hör ihop med gruppen till vänster respektive höger.
-      const linkTo = other => other ? (links.get(group).find(e => e.to === other) || {}).a : null;
-      const left = linkTo(groups[k - 1]), right = linkTo(groups[k + 1]);
-      const members = this.orderMembers(family, row, group, left, right);
-
-      members.forEach((id, j) => {
-        const attached = this.baseOrder(group.att[id] || []);
-        let before = [], after = [];
-        if (id === right && id !== left) before = attached;
-        else if (id === left) after = attached;
-        else if (attached.length > 1) attached.forEach((x, n) => (n % 2 ? before : after).push(x));
-        else if (j === 0 && members.length > 1) before = attached;
-        else after = attached;
-        items.push(...before.slice().reverse(), id, ...after);
+      const kidXs = kids.map(middle);
+      routes.push({
+        parents, kids: baseOrder(tree, kids), row, direct, startX, fromMiddle,
+        x1: Math.min(startX, ...kidXs), x2: Math.max(startX, ...kidXs), kidXs,
       });
+    }
+
+    // Höjden för varje linje, rad för rad.
+    const gens = [...new Set(members.map(i => gen[i]))].sort((a, b) => a - b);
+    const tracks = new Map();
+    for (const row of gens) {
+      const list = routes.filter(r => r.direct && r.row === row);
+      tracks.set(row, this.assignTracks(list));
+    }
+    const rowTop = {}, gapBelow = {};
+    let y = 0;
+    gens.forEach((row, i) => {
+      rowTop[row] = y;
+      gapBelow[row] = Math.max(GENERATION_GAP, 2 * LINE_MARGIN + (tracks.get(row) - 1) * LINE_SPACING);
+      if (i < gens.length - 1) y += CARD_HEIGHT + gapBelow[row];
     });
+    for (const r of routes) {
+      const top = rowTop[r.row], count = tracks.get(r.row);
+      r.barY = r.direct
+        ? top + CARD_HEIGHT + (gapBelow[r.row] - (count - 1) * LINE_SPACING) / 2 + r.track * LINE_SPACING
+        : top + CARD_HEIGHT;
+      r.startY = top + (r.fromMiddle ? CARD_HEIGHT / 2 : CARD_HEIGHT);
+    }
 
-    const rel = [];
-    let x = 0;
-    items.forEach((id, i) => {
-      if (i) x += CARD_WIDTH + (couples.has(pairKey(items[i - 1], id)) ? COUPLE_GAP : SIBLING_GAP);
-      rel.push(x);
-    });
-    const relOf = new Map(items.map((id, i) => [id, rel[i]]));
-
-    // Hur långt blocket behöver flyttas för att grupperna ska hamna där de vill.
-    const shifts = groups.map(group => {
-      const wanted = wantedCenter(group);
-      return wanted == null ? null : wanted - avg(group.m.map(i => relOf.get(i) + CARD_WIDTH / 2));
-    }).filter(v => v != null);
-
-    let key;
-    if (shifts.length) key = avg(shifts) + (x + CARD_WIDTH) / 2;
-    else if (items.every(i => cx[i] != null)) key = avg(items.map(i => cx[i]));
-    else key = index * 10000;
-    return { items, rel, key };
+    // Färger: linjer som ligger nära varandra får olika färg.
+    for (const row of gens) {
+      routes.filter(r => r.row === row).sort((a, b) => a.x1 - b.x1).forEach((r, i) => r.color = (((i + row * 3) % LINE_COLORS) + LINE_COLORS) % LINE_COLORS);
+    }
+    return { routes, rowTop, height: y + CARD_HEIGHT };
   }
 
   /**
-   * Ordningen inom en syskongrupp. left och right är personerna som är gifta med gruppen
-   * till vänster respektive höger. De ska stå ytterst på sin sida.
+   * Ger varje linje i en rad en höjd (track, 0 är högst upp). Linjer som överlappar i sidled får olika höjd.
+   * Ordningen uppifrån och ner väljs så att lodräta linjer från andra familjer korsar så få som möjligt.
+   * Returnerar antalet höjder som behövs.
    */
-  orderMembers(family, row, group, left, right) {
-    const { tree } = this, { cx, gen, gens, rows } = family;
-    const parentsKey = i => tree.parents(i).map(p => p.id).sort().join('|');
-    const centerOf = relatives => avg(relatives.filter(p => cx[p.id] != null).map(p => cx[p.id]));
-    const userOrdered = group.m.some(i => tree.person(i).ord != null);
+  assignTracks(routes) {
+    const overlaps = (a, b) => a.x1 < b.x2 + LINE_SPACING && b.x1 < a.x2 + LINE_SPACING;
+    const inside = (value, r) => value > r.x1 + 1 && value < r.x2 - 1;
+    // Korsningar om a ligger ovanför b: b:s linje från föräldrarna går ner genom a, och a:s linjer till barnen går ner genom b.
+    const cost = (a, b) => (inside(b.startX, a) ? 1 : 0) + a.kidXs.filter(k => inside(k, b)).length;
 
-    // Helsyskon hålls ihop. Halvsyskon får egna undergrupper, ordnade efter föräldrarnas plats.
-    const byParents = new Map();
-    for (const i of this.baseOrder(group.m)) {
-      const key = parentsKey(i);
-      if (!byParents.has(key)) byParents.set(key, []);
-      byParents.get(key).push(i);
-    }
-    const subgroups = [...byParents.values()];
-    if (!userOrdered) {
-      subgroups.sort((a, b) => (centerOf(tree.parents(a[0])) ?? 0) - (centerOf(tree.parents(b[0])) ?? 0));
-    }
-    if (left) {
-      const k = subgroups.findIndex(s => s.includes(left));
-      if (k > 0) subgroups.unshift(...subgroups.splice(k, 1));
-    }
-    if (right && right !== left) {
-      const k = subgroups.findIndex(s => s.includes(right));
-      if (k >= 0 && k < subgroups.length - 1 && !(left && subgroups[k].includes(left))) {
-        subgroups.push(...subgroups.splice(k, 1));
+    const order = [];
+    for (const route of routes.slice().sort((a, b) => (b.x2 - b.x1) - (a.x2 - a.x1))) {
+      let best = 0, bestCost = Infinity;
+      for (let at = 0; at <= order.length; at++) {
+        let total = 0;
+        order.forEach((other, i) => {
+          if (overlaps(route, other)) total += i < at ? cost(other, route) : cost(route, other);
+        });
+        if (total < bestCost) { best = at; bestCost = total; }
       }
+      order.splice(best, 0, route);
     }
-
-    let members = [];
-    for (const subgroup of subgroups) {
-      members.push(...(!userOrdered && row < rows.length - 1 ? orderByChildren(subgroup) : subgroup));
-    }
-
-    // Syskon med barn flyttas utåt, åt det håll där barnen står.
-    function orderByChildren(subgroup) {
-      const childCenter = i => centerOf(tree.children(i).filter(c => gen[c.id] === gens[row] + 1));
-      const withChildren = subgroup.filter(i => childCenter(i) != null);
-      if (!withChildren.length) return subgroup;
-      const middle = avg(subgroup.filter(i => cx[i] != null).map(i => cx[i]));
-      if (middle == null) return subgroup;
-      const byCenter = (a, b) => childCenter(a) - childCenter(b);
-      return [
-        ...withChildren.filter(i => childCenter(i) < middle).sort(byCenter),
-        ...subgroup.filter(i => !withChildren.includes(i)),
-        ...withChildren.filter(i => childCenter(i) >= middle).sort(byCenter),
-      ];
-    }
-
-    if (left) members = [left, ...members.filter(x => x !== left)];
-    if (right && right !== left) members = [...members.filter(x => x !== right), right];
-
-    // I en fri ände: ställ ett syskon med ingift partner ytterst, så att partnern inte hamnar mellan syskonen.
-    const hasAttached = x => (group.att[x] || []).length;
-    if (!left) {
-      const key = parentsKey(members[0]);
-      const outer = members.find(x => x !== left && x !== right && parentsKey(x) === key && hasAttached(x));
-      if (outer) members = [outer, ...members.filter(x => x !== outer)];
-    }
-    if (!right) {
-      const key = parentsKey(members[members.length - 1]);
-      const outer = members.filter(x => x !== members[0] && x !== left && parentsKey(x) === key && hasAttached(x)).pop();
-      if (outer) members = [...members.filter(x => x !== outer), outer];
-    }
-    return members;
+    let count = 1;
+    order.forEach((route, i) => {
+      route.track = 0;
+      for (const other of order.slice(0, i)) if (overlaps(route, other)) route.track = Math.max(route.track, other.track + 1);
+      count = Math.max(count, route.track + 1);
+    });
+    return count;
   }
 }
