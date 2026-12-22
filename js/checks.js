@@ -46,8 +46,18 @@ export function dateProblems(tree, id) {
     if (death.max < birth.min || wrongDay) problems.push(`${name} dog före sin egen födelse`);
     else if (death.min - birth.max > MAX_AGE) problems.push(`${name} blev mer än ${MAX_AGE} år`);
   }
+  for (const home of person.homes || []) problems.push(...homeProblems(name, home, birth, death));
   for (const { id: parent, r } of tree.parents(id)) problems.push(...parentProblems(tree, parent, id, r));
   for (const { id: child, r } of tree.children(id)) problems.push(...parentProblems(tree, id, child, r));
+  return problems;
+}
+
+/** Ett boende som slutar innan det börjar, eller börjar före födelsen eller efter döden. */
+function homeProblems(name, home, birth, death) {
+  const from = yearRange(home.from), to = yearRange(home.to), problems = [];
+  if (from && to && to.max < from.min) problems.push(`Boendet i ${home.place} slutar innan det börjar`);
+  if (from && birth && from.max < birth.min) problems.push(`${name} bor i ${home.place} före sin födelse`);
+  if (from && death && from.min > death.max) problems.push(`${name} flyttar till ${home.place} efter sin död`);
   return problems;
 }
 

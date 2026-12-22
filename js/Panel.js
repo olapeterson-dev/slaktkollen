@@ -4,6 +4,7 @@ import { esc } from './utils.js';
 import { born, years } from './FamilyTree.js';
 import { prefixOf } from './Kinship.js';
 import { dateProblems } from './checks.js';
+import { sortHomes, yearText } from './journey/homes.js';
 
 /** Hur trädet sparas, för varje läge i Storage. */
 export const SAVE_HINTS = {
@@ -47,6 +48,16 @@ export class Panel {
     return `<h2>Så funkar det</h2><p class="meta">1. Lägg till en första person.<br>2. Välj personen och klicka på + Förälder, + Syskon, + Partner eller + Barn.<br>3. Ge kopplingarna namn, till exempel gift, sambo, adoptiv eller styv.<br>4. Använd Släktskap för att se hur två personer är släkt.</p>`;
   }
 
+  /** Var personen har bott, äldst först. Visas bara om det finns boenden. */
+  homesHtml(p) {
+    if (!p.homes?.length) return '';
+    const rows = sortHomes(p.homes).map(home => {
+      const period = [yearText(home.from) || '?', yearText(home.to) || '?'].join('–');
+      return `<li><span>${esc(period)}</span> ${esc(home.place)}${home.occupation ? `, <i>${esc(home.occupation)}</i>` : ''}</li>`;
+    }).join('');
+    return `<div class="sec"><h3>Boenden</h3><ul class="homelist">${rows}</ul></div>`;
+  }
+
   personHtml(id) {
     const { tree } = this, p = tree.person(id), home = tree.home(), siblings = tree.siblings(id);
     const relation = home && home !== id ? this.kinship.kinship(home, id) : null;
@@ -69,6 +80,7 @@ export class Panel {
       ${relationText}
       ${problems.length ? `<div class="warn"><b>Stämmer det här?</b><ul>${problems.map(text => `<li>${esc(text)}</li>`).join('')}</ul></div>` : ''}
       ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
+      ${this.homesHtml(p)}
       <div class="row"><button class="btn pri" data-add="parent">+ Lägg till släkting</button><button class="btn" data-act="edit">Redigera</button>${home === id ? '' : '<button class="btn ghost" data-act="me">Markera som jag</button>'}</div>
       <div class="sec"><h3>Lägg till snabbt</h3><div class="adds" style="margin-top:0">${QUICK_ADD.map(([type, text]) => `<button class="btn" data-add="${type}">+ ${text}</button>`).join('')}</div></div>
       ${this.sectionHtml('Föräldrar', tree.parents(id), 'parent')}

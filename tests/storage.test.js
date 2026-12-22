@@ -137,3 +137,22 @@ test('localStorage används om databasen saknas eller inte svarar inom tio sekun
   mock.timers.tick(1);
   assert.equal(storage.mode, 'local');
 });
+
+test('databasen på claude.ai: boenden, platser och resans inställningar sparas och laddas som andra poster', async () => {
+  const place = { id: 'plats-malmö', name: 'Malmö', lat: 55.6, lon: 13, area: 'Skåne', from: 'lista' };
+  const resa = { id: 'resa', root: 'a', chapters: { 'move|malmö|1920': { title: 'Till Malmö' } } };
+  const db = fakeDatabase({
+    persons: { a: { id: 'a', first: 'Anna', homes: [{ id: 'h1', place: 'Malmö', from: '1920', to: '' }] } },
+    meta: { 'plats-malmö': place, resa },
+  });
+  const { tree, storage } = start();
+  await storage.connect();
+  assert.equal(storage.mode, 'db');
+  assert.deepEqual(tree.meta.resa, resa);
+  assert.equal(tree.person('a').homes[0].place, 'Malmö');
+  await tree.write('meta', 'resa', { ...resa, chapters: {} });
+  await tree.write('meta', 'plats-lund', { ...place, id: 'plats-lund', name: 'Lund' });
+  assert.deepEqual(db.log.map(([action, path]) => [action, path]), [['set', 'meta/resa'], ['set', 'meta/plats-lund']]);
+  // Sökvägarna har bara bokstäver, siffror och bindestreck efter samlingen.
+  assert.ok(db.log.every(([, path]) => /^meta\/[\p{L}\p{N}-]+$/u.test(path)));
+});

@@ -1,35 +1,54 @@
 /* ---------- Grunden: färger, typsnitt, knappar och formulärfält ---------- */
+/* Stilen heter "Papper och bläck": ett gammalt tryckt sjökort, samma som i resan (css/journey.css).
+   Raka hörn, tunna bläcklinjer, inga skuggor och inga övertoningar. */
+
+@font-face {
+  font-family: "IM Fell English";
+  src: url(../fonts/fell-regular.woff2) format("woff2");
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IM Fell English";
+  src: url(../fonts/fell-italic.woff2) format("woff2");
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IM Fell English SC";
+  src: url(../fonts/fell-sc.woff2) format("woff2");
+  font-display: swap;
+}
 
 :root {
-  color-scheme: light dark;
-  --bg: light-dark(#fff,#0f1a15);
-  --ink: light-dark(#14201a,#e6eee8);
-  --mut: light-dark(#56665d,#9fb2a7);
-  --line: light-dark(#d3ddd6,#2b3b32);
-  --cv: light-dark(#eef3ef,#0a130e);
-  --card: light-dark(#fff,#17251e);
-  --band: #16352a;
-  --acc: #e4572e;
-  --m: light-dark(#3a76b8,#6ea4dc);
-  --f: light-dark(#c2447a,#e2799f);
-  --x: light-dark(#8c948f,#7d8a83);
-  /* Barnlinjernas färger, en per familj (se LINE_COLORS i js/Layout.js). Dämpade, så att korten syns mest. */
-  --l0: light-dark(#44584d,#a9bcb1);
-  --l1: light-dark(#4f6a96,#9db4dc);
-  --l2: light-dark(#7d5a7a,#caa6c6);
-  --l3: light-dark(#687a3a,#b5c78a);
-  --l4: light-dark(#93683c,#d8b083);
-  --l5: light-dark(#3c7676,#8cc4c4);
-  --l6: light-dark(#6a5f96,#b4a8dc);
-  --l7: light-dark(#5c6a74,#a8b6c0);
-}
-
-:root[data-theme=light] {
   color-scheme: light;
-}
-
-:root[data-theme=dark] {
-  color-scheme: dark;
+  --bg: #f4f1e6;      /* papper */
+  --ink: #1c2942;     /* bläck */
+  --ink2: #25344f;
+  --mut: #4a5468;     /* blekare bläck, för sådant som är mindre viktigt */
+  --line: #c9c8bf;    /* tunna avdelare, samma som gradnätet på kartan */
+  --cv: #e6e3d6;      /* ytan under trädet, samma som havet på kartan */
+  --card: #f4f1e6;
+  --hover: #dcd3b4;   /* samma som Sverige på kartan */
+  --band: #1c2942;
+  --acc: #a8261c;     /* rött bläck, för det som är valt */
+  --m: #1f4f8f;
+  --f: #8a5a00;
+  --x: #8b8f94;
+  --partner: #8f1d14;
+  --serif: "IM Fell English", Georgia, serif;
+  --sc: "IM Fell English SC", Georgia, serif;
+  /* Barnlinjernas färger, en per familj (se LINE_COLORS i js/Layout.js). Dämpade bläckfärger. */
+  --l0: #25344f;
+  --l1: #1f4f8f;
+  --l2: #2f6b3c;
+  --l3: #5b6470;
+  --l4: #7a3f5e;
+  --l5: #4f6f7a;
+  --l6: #3d5a80;
+  --l7: #6e6a4f;
 }
 
 * {
@@ -50,7 +69,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.5 Figtree,system-ui,sans-serif;
+  font: 18px/1.45 var(--serif);
   overflow-x: clip;
   display: flex;
   flex-direction: column;
@@ -59,8 +78,8 @@ body {
 h1,
 h2,
 h3 {
-  font-family: Fraunces,Georgia,serif;
-  font-weight: 600;
+  font-family: var(--sc);
+  font-weight: 400;
   line-height: 1.1;
   margin: 0;
 }
@@ -78,26 +97,42 @@ button {
 }
 
 :focus-visible {
-  outline: 3px solid var(--acc);
+  outline: 2px solid var(--acc);
   outline-offset: 2px;
 }
 
 .btn {
   min-height: 44px;
   padding: 0 16px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  border-radius: 0;
+  border: 1px solid var(--ink);
   background: var(--card);
-  font-weight: 600;
+  color: var(--ink);
+  font: 400 18px/1.1 var(--sc);
+  letter-spacing: .02em;
+}
+
+.btn:hover {
+  background: var(--hover);
 }
 
 .btn.pri {
-  background: var(--acc);
-  border-color: var(--acc);
-  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+
+.btn.pri:hover {
+  background: var(--ink2);
 }
 
 .btn.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.btn.ghost:hover {
+  border-color: var(--ink);
   background: transparent;
 }
 
@@ -106,11 +141,24 @@ select,
 textarea {
   width: 100%;
   min-height: 44px;
-  font-size: 16px;
+  font-size: 18px;
   padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
+  border: 1px solid var(--x);
+  border-radius: 0;
+  background: #faf8f0;
+}
+
+/* Fälten ligger i etiketter med kapitäler, men det man skriver ska stå i vanlig text. */
+input,
+select,
+textarea.prose {
+  font-family: var(--serif);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--x);
+  font-style: italic;
 }
 
 textarea {
@@ -118,11 +166,15 @@ textarea {
   font: 13px/1.4 ui-monospace,Menlo,monospace;
 }
 
+/* Text som man skriver själv, t.ex. anteckningar. Export och import visar kod och har kvar typsnittet ovanför. */
+textarea.prose {
+  font: 18px/1.45 var(--serif);
+}
+
 label {
   display: grid;
   gap: 4px;
-  font-size: 14px;
-  font-weight: 600;
+  font: 400 17px/1.2 var(--sc);
   color: var(--mut);
 }
 
@@ -138,24 +190,39 @@ label {
 
 /* ---------- Sidhuvudet: sökning och knappar ---------- */
 
+/* Sidhuvudet har en dubbel linje under sig, som rutan med berättelsen i resan:
+   2 px ytterst, 5 px mellanrum och 1 px innerst. */
 header {
-  background: var(--band);
-  color: #fff;
-  padding: 14px clamp(16px,3vw,28px);
+  position: relative;
+  background: var(--bg);
+  color: var(--ink);
+  border-bottom: 2px solid var(--ink);
+  padding: 14px clamp(16px,3vw,28px) 20px;
   display: flex;
   flex-wrap: wrap;
   gap: 12px 20px;
   align-items: center;
 }
 
+header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  border-bottom: 1px solid var(--ink);
+}
+
 header h1 {
-  font-size: 32px;
-  color: #fff;
+  font: 400 34px/1 var(--sc);
+  color: var(--ink);
+  letter-spacing: .01em;
 }
 
 header .sub {
-  font-size: 14px;
-  color: #b9d2c4;
+  font-size: 17px;
+  font-style: italic;
+  color: var(--mut);
 }
 
 .hl {
@@ -173,13 +240,7 @@ header .sub {
 }
 
 .srch input {
-  background: #0f2a20;
-  border-color: #2f5a48;
-  color: #fff;
-}
-
-.srch input::placeholder {
-  color: #9fbcae;
+  border-color: var(--ink);
 }
 
 #hits {
@@ -189,10 +250,9 @@ header .sub {
   top: 48px;
   background: var(--card);
   color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
   z-index: 30;
-  box-shadow: 0 10px 30px #0004;
   overflow: hidden;
 }
 
@@ -207,24 +267,18 @@ header .sub {
 }
 
 #hits button:hover {
-  background: var(--cv);
+  background: var(--hover);
+}
+
+#hits small {
+  font-style: italic;
+  color: var(--mut);
 }
 
 .hb {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.hb .btn {
-  background: #1f4a3a;
-  border-color: #2f5a48;
-  color: #fff;
-}
-
-.hb .btn.pri {
-  background: var(--acc);
-  border-color: var(--acc);
 }
 
 /* ---------- Trädet: ytan, linjerna och korten ---------- */
@@ -253,9 +307,10 @@ main.nosel aside {
 #cv {
   position: relative;
   overflow: auto;
-  background: var(--cv);
-  background-image: radial-gradient(var(--line) 1px,transparent 1px);
-  background-size: 22px 22px;
+  background-color: var(--cv);
+  /* Ett tunt gradnät, som på kartan */
+  background-image: linear-gradient(#d4d1c3 1px,transparent 1px),linear-gradient(90deg,#d4d1c3 1px,transparent 1px);
+  background-size: 66px 66px;
   cursor: grab;
   touch-action: pan-x pan-y;
 }
@@ -285,8 +340,8 @@ main.nosel aside {
 
 #inner path {
   fill: none;
-  stroke: light-dark(#3f5148,#a9bcb1);
-  stroke-width: 2.4;
+  stroke: var(--ink2);
+  stroke-width: 2.2;
   stroke-linejoin: round;
   transition: opacity .15s;
 }
@@ -326,12 +381,12 @@ main.nosel aside {
 }
 
 #inner path.pt {
-  stroke: light-dark(#b8432a,#f08a6c);
-  stroke-width: 2.6;
+  stroke: var(--partner);
+  stroke-width: 2.4;
 }
 
 #inner text {
-  font: 600 12px Figtree,system-ui,sans-serif;
+  font: italic 15px var(--serif);
   fill: var(--mut);
   paint-order: stroke;
   stroke: var(--cv);
@@ -340,22 +395,22 @@ main.nosel aside {
 }
 
 #inner text.pt {
-  fill: light-dark(#b8432a,#f08a6c);
+  fill: var(--partner);
 }
 
 .card {
   position: absolute;
   width: 170px;
   height: 86px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
+  border-radius: 0;
+  border: 1px solid var(--ink);
   background: var(--card);
+  color: var(--ink);
   text-align: left;
-  padding: 9px 12px 8px 16px;
+  padding: 5px 10px 5px 16px;
   display: grid;
   align-content: center;
-  gap: 1px;
-  box-shadow: 0 1px 2px #0001;
+  gap: 0;
   overflow: hidden;
 }
 
@@ -378,21 +433,22 @@ main.nosel aside {
 }
 
 .card b {
-  font-weight: 700;
-  font-size: 15px;
-  line-height: 1.2;
+  font-weight: 400;
+  font-size: 18px;
+  line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .card span {
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.3;
   color: var(--mut);
 }
 
 .card small {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--mut);
   font-style: italic;
   line-height: 1.2;
@@ -403,9 +459,9 @@ main.nosel aside {
 }
 
 .card em {
-  font-style: normal;
-  font-size: 13px;
-  font-weight: 600;
+  font-style: italic;
+  font-size: 15px;
+  line-height: 1.3;
   color: var(--acc);
   white-space: nowrap;
   overflow: hidden;
@@ -414,7 +470,10 @@ main.nosel aside {
 
 .card.sel {
   border: 2px solid var(--acc);
-  box-shadow: 0 6px 20px #e4572e33;
+}
+
+.card:hover {
+  background: #faf8f0;
 }
 
 .card {
@@ -431,7 +490,7 @@ main.nosel aside {
 }
 
 .card.dead b {
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .zoom {
@@ -451,11 +510,19 @@ main.nosel aside {
 .zoom button {
   width: 44px;
   height: 44px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
+  border-radius: 0;
+  border: 1px solid var(--ink);
   background: var(--card);
-  font-size: 20px;
-  font-weight: 700;
+  color: var(--ink);
+  font: 400 22px/1 var(--serif);
+}
+
+.zoom button:hover {
+  background: var(--hover);
+}
+
+.zoom button[data-act=all] {
+  font: 400 18px/1 var(--sc);
 }
 
 .empty {
@@ -483,15 +550,8 @@ main.nosel aside {
   justify-content: center;
 }
 
-.empty .btn {
-  background: var(--card);
-  border-color: var(--line);
-  color: var(--ink);
-}
-
-.empty .btn.pri {
-  background: var(--acc);
-  color: #fff;
+.empty h2 + p {
+  font-style: italic;
 }
 
 .legend {
@@ -502,11 +562,11 @@ main.nosel aside {
   float: left;
   clear: left;
   margin: 0 12px 12px;
-  font-size: 13px;
+  font-size: 16px;
   color: var(--mut);
   background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
   padding: 6px 10px;
   display: flex;
   gap: 12px;
@@ -526,7 +586,7 @@ main.nosel aside {
 /* ---------- Sidopanelen om vald person ---------- */
 
 aside {
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--ink);
   overflow: auto;
   padding: 22px clamp(16px,2.5vw,24px) 40px;
   background: var(--bg);
@@ -535,34 +595,36 @@ aside {
 @media(max-width:860px) {
   aside {
     border-left: 0;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--ink);
   }
 }
 
 aside h2 {
-  font-size: 30px;
+  font-size: 32px;
 }
 
 .meta {
   color: var(--mut);
-  font-size: 15px;
+  font-size: 17px;
+  font-style: italic;
   margin: 6px 0 0;
 }
 
 .kin {
   display: inline-block;
   margin-top: 10px;
-  font-weight: 700;
+  font-style: italic;
+  font-size: 20px;
   color: var(--acc);
 }
 
 .notes {
   white-space: pre-wrap;
   background: var(--cv);
-  border-radius: 10px;
+  border-left: 2px solid var(--ink);
   padding: 10px 12px;
   margin: 12px 0 0;
-  font-size: 15px;
+  font-size: 18px;
 }
 
 .row {
@@ -577,7 +639,7 @@ aside h2 {
 }
 
 .sec h3 {
-  font: 700 13px/1.2 Figtree,sans-serif;
+  font: 400 18px/1.2 var(--sc);
   color: var(--mut);
   margin: 0 0 6px;
   display: flex;
@@ -589,8 +651,7 @@ aside h2 {
   border: 0;
   background: none;
   color: var(--acc);
-  font-weight: 700;
-  font-size: 14px;
+  font: 400 17px var(--sc);
   min-height: 36px;
   padding: 0 4px;
 }
@@ -610,22 +671,27 @@ aside h2 {
   text-align: left;
   padding: 6px 0;
   min-height: 44px;
-  font-weight: 600;
+  font-size: 18px;
+}
+
+.rel .go:hover {
+  color: var(--acc);
 }
 
 .rel .go small {
   display: block;
-  font-weight: 400;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 15px;
+  font-style: italic;
 }
 
 .chip {
-  border: 1px solid var(--line);
+  border: 1px solid var(--x);
   background: var(--cv);
-  border-radius: 99px;
+  border-radius: 0;
   padding: 3px 10px;
-  font-size: 13px;
+  font-size: 16px;
+  font-style: italic;
   min-height: 32px;
   white-space: nowrap;
 }
@@ -649,7 +715,8 @@ button.chip:hover {
 
 .none {
   color: var(--mut);
-  font-size: 14px;
+  font-size: 17px;
+  font-style: italic;
   padding: 6px 0;
   border-top: 1px solid var(--line);
 }
@@ -661,18 +728,25 @@ button.chip:hover {
   margin-top: 22px;
 }
 
+.adds .btn {
+  font-size: 16px;
+  line-height: 1.15;
+  padding: 6px 8px;
+}
+
 .danger {
   margin-top: 28px;
   border: 0;
   background: none;
   color: var(--acc);
-  font-weight: 600;
+  font: 400 18px var(--sc);
   min-height: 44px;
   padding: 0;
 }
 
 .mode {
-  font-size: 13px;
+  font-size: 16px;
+  font-style: italic;
   color: var(--mut);
   margin-top: 30px;
 }
@@ -682,25 +756,27 @@ button.chip:hover {
 #ov {
   position: fixed;
   inset: 0;
-  background: #0008;
+  background: #1c29426b;
   display: grid;
   place-items: center;
   padding: 16px;
   z-index: 50;
 }
 
+/* Dialogen har samma dubbla ram som rutan med berättelsen i resan. */
 #dlg {
   background: var(--bg);
-  border-radius: 16px;
-  width: min(560px,100%);
+  border: 2px solid var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: -8px;
+  width: min(580px,100%);
   max-height: calc(100vh - 32px);
   overflow: auto;
-  padding: 22px;
-  box-shadow: 0 20px 60px #0006;
+  padding: 26px 28px;
 }
 
 #dlg h2 {
-  font-size: 26px;
+  font-size: 30px;
   margin-bottom: 14px;
 }
 
@@ -725,16 +801,20 @@ button.chip:hover {
   flex: 1 0 auto;
   padding: 0 12px;
   min-height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
   background: var(--card);
-  font-weight: 600;
+  font: 400 17px var(--sc);
+}
+
+.tabs button:hover {
+  background: var(--hover);
 }
 
 .tabs button.on {
-  background: var(--band);
-  border-color: var(--band);
-  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
 }
 
 .seg button.on {
@@ -745,8 +825,8 @@ button.chip:hover {
 .pick {
   max-height: 240px;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
   margin-top: 8px;
 }
 
@@ -761,9 +841,13 @@ button.chip:hover {
   min-height: 44px;
 }
 
+.pick button:hover {
+  background: var(--hover);
+}
+
 .pick button.on {
-  background: var(--acc);
-  color: #fff;
+  background: var(--ink);
+  color: var(--bg);
 }
 
 .checks {
@@ -777,8 +861,7 @@ button.chip:hover {
   gap: 10px;
   align-items: center;
   color: var(--ink);
-  font-weight: 500;
-  font-size: 15px;
+  font: 400 18px var(--serif);
 }
 
 .checks input {
@@ -797,15 +880,15 @@ button.chip:hover {
 
 .res {
   background: var(--cv);
-  border-radius: 12px;
+  border: 1px solid var(--x);
   padding: 16px;
   margin-top: 14px;
 }
 
 .res b {
-  font-family: Fraunces,Georgia,serif;
-  font-size: 24px;
-  font-weight: 600;
+  font-family: var(--sc);
+  font-size: 26px;
+  font-weight: 400;
   display: block;
   line-height: 1.2;
 }
@@ -814,13 +897,14 @@ button.chip:hover {
   display: block;
   color: var(--mut);
   margin-top: 8px;
-  font-size: 14px;
+  font-size: 16px;
+  font-style: italic;
 }
 
 .prev {
   margin-top: 14px;
   background: var(--cv);
-  border-radius: 12px;
+  border: 1px solid var(--x);
   padding: 12px 14px;
   display: grid;
   gap: 6px;
@@ -829,12 +913,12 @@ button.chip:hover {
 .prev .pl {
   display: flex;
   gap: 10px;
-  font-size: 15px;
+  font-size: 18px;
 }
 
 .prev .pl span {
   color: var(--acc);
-  font-weight: 700;
+  font-style: italic;
 }
 
 .prev .hint {
@@ -842,7 +926,8 @@ button.chip:hover {
 }
 
 .hint {
-  font-size: 14px;
+  font-size: 16px;
+  font-style: italic;
   color: var(--mut);
   margin: 8px 0 0;
 }
@@ -852,12 +937,12 @@ button.chip:hover {
   left: 50%;
   bottom: 20px;
   transform: translateX(-50%);
-  background: var(--band);
-  color: #fff;
-  padding: 10px 16px;
-  border-radius: 10px;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 10px 18px;
+  border-radius: 0;
   z-index: 60;
-  font-size: 15px;
+  font-size: 18px;
   max-width: calc(100vw - 24px);
 }
 
@@ -865,11 +950,11 @@ button.chip:hover {
   margin: -4px -8px -4px 14px;
   min-height: 36px;
   padding: 0 12px;
-  border: 1px solid #fff8;
-  border-radius: 8px;
+  border: 1px solid var(--bg);
+  border-radius: 0;
   background: transparent;
-  color: #fff;
-  font-weight: 700;
+  color: var(--bg);
+  font: 400 17px var(--sc);
 }
 
 /* Länken syns bara som en kort bit, den behöver inte läsas */
@@ -888,11 +973,11 @@ button.chip:hover {
 
 .tree input {
   flex: 1;
-  font-weight: 600;
 }
 
 .tree small {
   color: var(--mut);
+  font-style: italic;
   white-space: nowrap;
 }
 
@@ -906,8 +991,8 @@ button.chip:hover {
   margin-top: 14px;
   padding: 12px 14px;
   border: 1px solid var(--acc);
-  border-radius: 12px;
-  font-size: 15px;
+  border-radius: 0;
+  font-size: 17px;
 }
 
 .warn ul {
@@ -922,9 +1007,9 @@ button.chip:hover {
   align-items: center;
   gap: 8px 12px;
   padding: 10px clamp(16px,2.5vw,28px);
-  border-bottom: 2px solid var(--acc);
+  border-bottom: 1px solid var(--acc);
   background: var(--bg);
-  font-size: 15px;
+  font-size: 17px;
 }
 
 #notice p {
@@ -936,6 +1021,21 @@ button.chip:hover {
   .grid2 {
     grid-template-columns: 1fr;
   }
+  header {
+    gap: 10px 12px;
+    padding-top: 12px;
+  }
+  header h1 {
+    font-size: 30px;
+  }
+  .hb {
+    gap: 6px;
+  }
+  header .hb .btn {
+    font-size: 16px;
+    padding: 0 10px;
+    min-height: 40px;
+  }
 }
 
 /* Export: förhandsvisning av trädet som bild */
@@ -945,11 +1045,177 @@ button.chip:hover {
   max-height: 45vh;
   margin-top: 12px;
   object-fit: contain;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
 }
 
 .btn:disabled {
   opacity: .5;
   cursor: default;
+}
+
+/* ---------- Boenden i dialogen Redigera person ---------- */
+
+.homes .rel .go {
+  cursor: default;
+}
+
+.homeform {
+  border: 1px solid var(--ink);
+  padding: 14px 16px 4px;
+  margin-top: 10px;
+  background: #faf8f0;
+}
+
+.homeform > label {
+  margin-bottom: 4px;
+}
+
+.homeform .checks .label {
+  font: 400 17px var(--sc);
+  color: var(--mut);
+}
+
+.homeform .foot {
+  margin-top: 12px;
+}
+
+textarea.short {
+  min-height: 70px;
+}
+
+/* Förslag på orter medan man skriver */
+.sugg {
+  border: 1px solid var(--ink);
+  background: var(--bg);
+  margin-top: -2px;
+}
+
+.sugg button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  padding: 6px 12px;
+  min-height: 40px;
+}
+
+.sugg button:hover,
+.sugg button:focus-visible {
+  background: var(--hover);
+}
+
+.sugg small {
+  color: var(--mut);
+  font-style: italic;
+}
+
+.where {
+  font-size: 17px;
+  margin: 6px 0 10px;
+}
+
+.where .ok {
+  color: var(--ink);
+}
+
+.where .chip {
+  margin: 4px 4px 0 0;
+  font-style: normal;
+}
+
+.where .opts {
+  display: block;
+}
+
+/* Kartan där man klickar ut en plats */
+.pickmap {
+  margin-bottom: 12px;
+}
+
+.pickmap-map {
+  position: relative;
+  height: 300px;
+  border: 1px solid var(--ink);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pickmap-map canvas,
+.pickmap-map svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.coords {
+  margin-top: 8px;
+}
+
+/* Boenden i sidopanelen */
+.homelist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.homelist li {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+
+.homelist span {
+  display: inline-block;
+  min-width: 7.5em;
+  color: var(--mut);
+}
+
+/* Dialogen före resan */
+.tree .name {
+  flex: 1;
+  font-size: 19px;
+}
+
+.prep-place {
+  align-items: flex-start;
+}
+
+.prep-place .where {
+  display: block;
+  margin: 2px 0 0;
+}
+
+label.undated {
+  display: grid;
+  grid-template-columns: 1fr 13em;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+
+@media (max-width: 520px) {
+  label.undated {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+.prep-chapters summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.prep-chapters summary h3 {
+  display: inline;
+}
+
+.prep-chapters summary::before {
+  content: "▸ ";
+}
+
+.prep-chapters[open] summary::before {
+  content: "▾ ";
 }

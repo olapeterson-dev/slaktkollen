@@ -1,0 +1,559 @@
+/* Resan i stilen "Papper och bläck": ett gammalt tryckt sjökort.
+   Laddas först när någon öppnar en resa. Inga rundade hörn, skuggor eller övertoningar. */
+
+/* Typsnitten finns i css/style.css. */
+
+.journey {
+  --j-sea: #e6e3d6;
+  --j-land: #f4f1e6;
+  --j-ink: #1c2942;
+  --j-ink2: #25344f;
+  --j-red: #a8261c;
+  --j-frame: 14px;
+  position: fixed;
+  inset: 0;
+  z-index: 45;   /* under appens dialoger (50) och meddelanden (60), så att de kan användas i resan */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  background: var(--j-sea);
+  color: var(--j-ink);
+  color-scheme: light;
+  font: 19px/1.4 "IM Fell English", Georgia, serif;
+}
+
+body.j-open {
+  overflow: hidden;
+}
+
+.journey::-webkit-scrollbar {
+  display: none;
+}
+
+/* Scenen med kartan står still medan stegen under den scrollar förbi. */
+.j-stage {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.j-steps {
+  position: relative;
+  pointer-events: none;
+}
+
+.j-step {
+  height: 100vh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.journey .j-map,
+.journey .j-map canvas,
+.journey .j-map svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* Den tunna bläckramen runt kartan. */
+.j-frame {
+  position: absolute;
+  inset: var(--j-frame);
+  border: 1px solid var(--j-ink);
+  pointer-events: none;
+}
+
+/* Trädets namn i en liten ruta uppe till vänster, i linje med ramen. */
+.j-title,
+.j-tools button {
+  position: absolute;
+  top: var(--j-frame);
+  margin: 0;
+  padding: 7px 18px 6px;
+  background: var(--j-land);
+  border: 1px solid var(--j-ink);
+  font: 400 19px/1.2 "IM Fell English SC", Georgia, serif;
+  color: var(--j-ink);
+  letter-spacing: .02em;
+}
+
+.j-title {
+  left: var(--j-frame);
+}
+
+/* Knapparna uppe till höger: Utforska fritt och Stäng. */
+.j-tools {
+  position: absolute;
+  top: var(--j-frame);
+  right: var(--j-frame);
+  display: flex;
+}
+
+.j-tools button {
+  position: static;
+  cursor: pointer;
+  border-radius: 0;
+}
+
+.j-tools button + button {
+  border-left: 0;
+}
+
+.j-tools button:hover,
+.j-btn:hover,
+.j-chip:hover {
+  background: var(--j-ink);
+  color: var(--j-land);
+}
+
+.journey button:focus-visible,
+.journey select:focus-visible,
+.j-time:focus-visible {
+  outline: 2px solid var(--j-red);
+  outline-offset: 2px;
+}
+
+/* Berättelsen: en pappersruta med dubbel ram, 2 px ytterst, 5 px mellanrum och 1 px innerst. */
+.j-box {
+  position: absolute;
+  padding: 5px;
+  background: var(--j-land);
+  border: 2px solid var(--j-ink);
+  transition: opacity .18s ease-out;
+}
+
+.j-box.is-fading {
+  opacity: 0;
+}
+
+.j-inner {
+  border: 1px solid var(--j-ink);
+  padding: 20px 26px 22px;
+  display: flex;
+  gap: 26px;
+  align-items: center;
+}
+
+.j-box[data-shape=narrow] .j-inner {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.j-year {
+  flex: none;
+  margin: 0;
+  color: var(--j-red);
+  font: 400 82px/0.9 "IM Fell English", Georgia, serif;
+  white-space: nowrap;
+  font-variant-numeric: oldstyle-nums;
+}
+
+.j-about {
+  display: block;
+  font: italic 19px/1 "IM Fell English", Georgia, serif;
+}
+
+.j-about:empty {
+  display: none;
+}
+
+.j-head {
+  margin: 0 0 4px;
+  font: 400 26px/1.15 "IM Fell English SC", Georgia, serif;
+  color: var(--j-ink);
+}
+
+.j-text {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.38;
+  color: var(--j-ink2);
+}
+
+.j-people,
+.j-hint {
+  margin: 8px 0 0;
+  font: italic 18px/1.3 "IM Fell English", Georgia, serif;
+  color: var(--j-ink2);
+}
+
+.j-people:empty,
+.j-hint:empty {
+  display: none;
+}
+
+.j-hint {
+  color: var(--j-red);
+}
+
+/* Linjer, platser och namn på kartan. */
+.j-route {
+  fill: none;
+  stroke-width: 2.7;
+  stroke-linecap: round;
+}
+
+.j-route.is-dashed {
+  stroke-width: 2.4;
+  stroke-dasharray: 0.1 6.5;
+}
+
+.j-ring {
+  stroke-width: 1.6;
+}
+
+.j-ring.is-final {
+  stroke-width: 2.2;
+}
+
+.j-place-label,
+.j-route-label,
+.j-final-label,
+.j-note-label {
+  paint-order: stroke;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.j-place-label {
+  font: italic 21px "IM Fell English", Georgia, serif;
+}
+
+/* I Norden, när kartan är inzoomad, står ortnamnen rakt som på en karta över ett land. */
+.j-place-label.is-upright {
+  font-style: normal;
+}
+
+.j-final-label {
+  font: 26px "IM Fell English SC", Georgia, serif;
+}
+
+.j-note-label {
+  font: italic 18px "IM Fell English", Georgia, serif;
+}
+
+.j-route-label {
+  font: italic 18px "IM Fell English", Georgia, serif;
+}
+
+/* Tidslinjen ser ut som skalstocken på en karta. */
+.j-time {
+  position: absolute;
+  left: var(--j-frame);
+  right: var(--j-frame);
+  bottom: var(--j-frame);
+  height: 52px;
+  background: var(--j-land);
+  border-top: 1px solid var(--j-ink);
+}
+
+.j-time svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font: 18px "IM Fell English", Georgia, serif;
+  fill: var(--j-ink);
+  font-variant-numeric: oldstyle-nums;
+}
+
+.j-wait {
+  position: absolute;
+  inset: 40% 10% auto;
+  text-align: center;
+  font-size: 21px;
+}
+
+/* Mobil: kartan överst och rutan under, i full bredd. */
+.journey.is-mobile .j-box {
+  overflow: auto;
+  left: var(--j-frame);
+  right: var(--j-frame);
+  width: auto;
+  border-width: 2px 0 0;
+  padding: 5px 0 0;
+}
+
+.journey.is-mobile .j-inner {
+  border-width: 1px 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px 18px 18px;
+}
+
+.journey.is-mobile .j-year {
+  font-size: 64px;
+}
+
+/* På mobilen får knapparna raden överst, och trädets namn står under dem. */
+.journey.is-mobile .j-tools button {
+  padding: 7px 12px 6px;
+}
+
+.journey.is-mobile .j-title {
+  top: calc(var(--j-frame) + 38px);
+  max-width: calc(100% - 2 * var(--j-frame));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journey {
+    scroll-behavior: auto;
+  }
+
+  .j-box {
+    transition: none;
+  }
+}
+
+/* Länken till Utforska fritt i sista kapitlet. */
+.j-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- Utforska fritt ---------- */
+
+.journey.is-exploring {
+  overflow: hidden;
+  scroll-snap-type: none;
+}
+
+.journey.is-exploring .j-map svg {
+  touch-action: none;
+}
+
+.j-hit {
+  cursor: pointer;
+}
+
+.j-panel {
+  overflow: auto;
+}
+
+.j-panel .j-inner {
+  display: block;
+  padding: 16px 20px 18px;
+}
+
+.j-now {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.j-panel .j-year {
+  font-size: 64px;
+}
+
+.j-sum {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--j-ink2);
+}
+
+.j-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.j-btn,
+.j-chip {
+  min-height: 40px;
+  padding: 4px 12px;
+  border: 1px solid var(--j-ink);
+  border-radius: 0;
+  background: var(--j-land);
+  color: var(--j-ink);
+  font: 18px/1.2 "IM Fell English", Georgia, serif;
+  cursor: pointer;
+}
+
+.j-btn[aria-pressed=true],
+.j-chip[aria-pressed=true] {
+  background: var(--j-ink);
+  color: var(--j-land);
+}
+
+.j-field {
+  display: block;
+  font: 18px "IM Fell English SC", Georgia, serif;
+}
+
+.j-field select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  min-height: 40px;
+  border: 1px solid var(--j-ink);
+  border-radius: 0;
+  background: var(--j-land);
+  color: var(--j-ink);
+  font: 18px "IM Fell English", Georgia, serif;
+}
+
+.j-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 4px;
+}
+
+.j-chip i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 7px;
+  vertical-align: -1px;
+  border: 1px solid var(--j-ink);
+}
+
+.j-sub {
+  margin: 14px 0 4px;
+  font: 21px "IM Fell English SC", Georgia, serif;
+}
+
+.j-sub small,
+.j-list small {
+  font: italic 18px "IM Fell English", Georgia, serif;
+  color: var(--j-ink2);
+}
+
+.j-list {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.j-list li {
+  padding: 3px 0;
+  border-bottom: 1px solid #c9c8bf;
+}
+
+.j-list button {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: 19px "IM Fell English", Georgia, serif;
+  color: var(--j-ink);
+  text-decoration: underline;
+  text-decoration-color: #8b8f94;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.j-note {
+  margin: 6px 0;
+  font: italic 18px "IM Fell English", Georgia, serif;
+  color: var(--j-ink2);
+}
+
+.journey.is-exploring .j-time {
+  cursor: ew-resize;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.journey.is-exploring .j-mark {
+  stroke-width: 4;
+}
+
+.journey.is-mobile .j-panel {
+  left: var(--j-frame);
+  right: var(--j-frame);
+  width: auto;
+  border-width: 2px 0 0;
+  padding: 5px 0 0;
+}
+
+.journey.is-mobile .j-panel .j-inner {
+  border-width: 1px 0 0;
+}
+
+/* ---------- ändra ett kapitel ---------- */
+
+.journey.is-editing {
+  overflow: hidden;
+  scroll-snap-type: none;
+}
+
+.journey.is-editing .j-box {
+  overflow: auto;
+}
+
+.j-edit-row {
+  margin: 8px 0 0;
+  font: italic 18px "IM Fell English", Georgia, serif;
+}
+
+.j-edit-row .j-link {
+  color: var(--j-ink2);
+}
+
+.j-form {
+  display: grid;
+  gap: 10px;
+  min-width: min(520px, 100%);
+}
+
+.j-form label {
+  display: block;
+  font: 18px "IM Fell English SC", Georgia, serif;
+}
+
+.j-form input:not([type=checkbox]),
+.j-form textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--j-ink);
+  border-radius: 0;
+  background: #fbf9f2;
+  color: var(--j-ink);
+  font: 19px/1.38 "IM Fell English", Georgia, serif;
+  box-sizing: border-box;
+}
+
+.j-form textarea {
+  resize: vertical;
+}
+
+.j-form .j-check {
+  font: 19px "IM Fell English", Georgia, serif;
+}
+
+.j-form .j-check input {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin: 0 8px 0 0;
+  vertical-align: -3px;
+  accent-color: var(--j-ink);
+}
+
+.j-btn.is-main {
+  background: var(--j-ink);
+  color: var(--j-land);
+}
+
+.journey.is-editing .j-box .j-inner {
+  align-items: flex-start;
+}

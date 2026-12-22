@@ -7,10 +7,10 @@ const PADDING = 60;                // tom kant runt trädet
 const BEST_SCALE = 2;              // dubbel storlek, så att texten är skarp när man zoomar in
 const MAX_SIDE = 16000;            // webbläsare klarar inte hur stora bilder som helst
 const MAX_PIXELS = 100_000_000;
-const FONT = 'Figtree, system-ui, sans-serif';
+const FONT = '"IM Fell English", Georgia, serif';
 
 // Utseendet ska stämma med .card och #inner i css/style.css.
-const LINE_COLOR = '#3f5148', PARTNER_COLOR = '#b8432a';
+const LINE_COLOR = '#25344f', PARTNER_COLOR = '#8f1d14';
 const DASHES = { dash: [6, 5], dot: [2, 4] };
 
 /** Hur mycket bilden kan förstoras utan att bli för stor. Stora träd förminskas i stället. */
@@ -21,7 +21,7 @@ export function imageScale(width, height) {
 /** Skapar bilden som en Blob. Kastar ett fel om webbläsaren inte klarar det. */
 export async function createTreeImage(renderer) {
   // Canvas väntar inte på typsnitt, så se till att de är laddade först.
-  await Promise.all(['700 15px', '600 13px', '400 13px'].map(font => document.fonts.load(`${font} Figtree`))).catch(() => {});
+  await Promise.all(['18px', 'italic 15px', '15px'].map(font => document.fonts.load(`${font} ${FONT}`))).catch(() => {});
 
   const { dims, layout } = renderer;
   const width = dims.cw + 2 * PADDING, height = dims.ch + 2 * PADDING;
@@ -59,7 +59,7 @@ function readColors() {
     return getComputedStyle(probe).color;
   };
   const colors = {
-    background: read('--cv'), card: read('--card'), border: read('--line'), text: read('--ink'), muted: read('--mut'),
+    background: read('--cv'), card: read('--card'), border: read('--ink'), text: read('--ink'), muted: read('--mut'),
     accent: read('--acc'), m: read('--m'), f: read('--f'), other: read('--x'),
     lines: Array.from({ length: LINE_COLORS }, (_, i) => read('--l' + i)),
   };
@@ -80,7 +80,7 @@ function drawLine(ctx, { path, className }, colors) {
 
 /** Text vid en linje, t.ex. "gift", med en kant i bakgrundsfärgen så att den syns ovanpå linjen. */
 function drawLabel(ctx, { x, y, text, anchor, className }, colors) {
-  ctx.font = `600 12px ${FONT}`;
+  ctx.font = `italic 15px ${FONT}`;
   ctx.textAlign = anchor === 'middle' ? 'center' : 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.strokeStyle = colors.background;
@@ -94,7 +94,7 @@ function drawLabel(ctx, { x, y, text, anchor, className }, colors) {
 function drawCard(ctx, { sexClass, name, birthName, years, relation }, { x, y }, colors) {
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x + .5, y + .5, CARD_WIDTH - 1, CARD_HEIGHT - 1, 12);
+  ctx.rect(x + .5, y + .5, CARD_WIDTH - 1, CARD_HEIGHT - 1);   // raka hörn, som på sidan
   ctx.fillStyle = colors.card;
   ctx.fill();
   ctx.strokeStyle = colors.border;
@@ -105,10 +105,10 @@ function drawCard(ctx, { sexClass, name, birthName, years, relation }, { x, y },
   ctx.fillRect(x + 1, y, 5, CARD_HEIGHT);
 
   // Raderna på kortet, centrerade på höjden. Raden med årtal tar plats även när den är tom.
-  const rows = [{ text: name, font: '700 15px', height: 18, color: colors.text }];
-  if (birthName) rows.push({ text: birthName, font: 'italic 400 12px', height: 14, color: colors.muted });
-  rows.push({ text: years, font: '400 13px', height: 20, color: colors.muted });
-  if (relation) rows.push({ text: relation, font: '600 13px', height: 20, color: colors.accent });
+  const rows = [{ text: name, font: '18px', height: 21, color: colors.text }];
+  if (birthName) rows.push({ text: birthName, font: 'italic 14px', height: 16, color: colors.muted });
+  rows.push({ text: years, font: '15px', height: 20, color: colors.muted });
+  if (relation) rows.push({ text: relation, font: 'italic 15px', height: 20, color: colors.accent });
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';

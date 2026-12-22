@@ -38,7 +38,8 @@ export class TreesDialog {
     const open = isOpen ? '<span class="chip">Öppet nu</span>' : `<button class="btn" data-act="opentree" data-id="${esc(id)}">Öppna</button>`;
     const remove = archive.trees.length > 1
       ? `<button class="x" data-act="deltree" data-id="${esc(id)}" aria-label="Ta bort ${esc(name)}" title="Ta bort">×</button>` : '';
+    const journey = count ? `<button class="btn" data-act="journeytree" data-id="${esc(id)}" aria-label="Skapa resa av ${esc(name)}">Resa</button>` : '';
     return `<div class="tree"><input data-rename="${esc(id)}" value="${esc(name)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" aria-label="Trädets namn">
-      <small>${count} ${count === 1 ? 'person' : 'personer'}</small>${open}${remove}</div>`;
+      <small>${count} ${count === 1 ? 'person' : 'personer'}</small>${journey}${open}${remove}</div>`;
   }
 }

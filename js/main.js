@@ -20,6 +20,9 @@ const MAX_SEARCH_HITS = 8;
 const UNDO_TIME = 10000;             // millisekunder
 const MIN_PERSONS_FOR_REMINDER = 3;  // påminn inte om kopia av ett nästan tomt träd
 
+/** Början på en länk till en resa. Koden för att läsa den laddas först när en sådan länk öppnas. */
+const JOURNEY_LINK = '#r1=';
+
 class App {
   constructor() {
     this.selected = null;   // id för den valda personen
@@ -120,7 +123,8 @@ class App {
     let html = '';
     if (mode === 'shared') {
       const name = this.sharedName ? `: ${esc(this.sharedName)}` : '';
-      html = `<p><b>Du tittar på ett delat släktträd${name}.</b> Spara det bland dina träd om du vill ha det kvar eller ändra i det.</p><button class="btn pri" data-act="keepshared">Spara i Mina träd</button><button class="btn ghost" data-act="leaveshared">Till mitt eget träd</button>`;
+      const replay = this.sharedJourney ? '<button class="btn" data-act="journeyreplay">Visa resan igen</button>' : '';
+      html = `<p><b>Du tittar på ${this.sharedJourney ? 'en delad resa' : 'ett delat släktträd'}${name}.</b> Spara det bland dina träd om du vill ha det kvar eller ändra i det.</p>${replay}<button class="btn pri" data-act="keepshared">Spara i Mina träd</button><button class="btn ghost" data-act="leaveshared">Till mitt eget träd</button>`;
     } else if (isLocal && saveFailed) {
       html = `<p><b>Trädet sparas inte.</b> Webbläsarens lagring är full eller avstängd. Spara en säkerhetskopia innan du stänger sidan, annars försvinner dina ändringar.</p>${count ? saveButton : ''}`;
     } else if (isLocal && this.backup.isDue && count >= MIN_PERSONS_FOR_REMINDER) {
@@ -205,6 +209,13 @@ class App {
       exp: () => dialogs.openExport(),
       imp: () => dialogs.openImport(),
       help: () => dialogs.openHelp(),
+      journey: () => this.openJourney(),
+      journeytree: ({ id }) => this.openJourney(id),
+      journeyreplay: () => this.replayJourney(),
+      journeygo: () => this.startJourney(),
+      journeyopt: ({ i, j }) => this.prepare?.pickOption(+i, +j),
+      journeyagain: ({ i }) => this.prepare?.again(+i),
+      journeymap: ({ i }) => this.prepare?.openMap(+i),
       zin: () => renderer.setZoom(renderer.zoom * 1.2),
       zout: () => renderer.setZoom(renderer.zoom / 1.2),
       all: () => renderer.fitAll(),
@@ -247,6 +258,17 @@ class App {
       saveexp: () => dialogs.saveExport(),
       doimp: () => dialogs.runImport(),
       wipe: () => dialogs.confirm('Rensa hela trädet?', 'Alla personer och kopplingar raderas. Exportera en säkerhetskopia först om du vill ha kvar något.', 'dowipe', '', 'Radera allt'),
+
+      // boenden i dialogen Redigera person
+      homeadd: () => dialogs.homes?.add(),
+      homeedit: ({ id }) => dialogs.homes?.edit(id),
+      homedel: ({ id }) => dialogs.homes?.remove(id),
+      homeok: () => dialogs.homes?.apply(),
+      homecancel: () => dialogs.homes?.cancel(),
+      placepick: ({ i }) => dialogs.homes?.pickSuggestion(+i),
+      placeopt: ({ i }) => dialogs.homes?.pickOption(+i),
+      placeagain: () => dialogs.homes?.replace(),
+      placemap: () => dialogs.homes?.openMap(),
 
       // efter att man har svarat ja på en fråga
       delp: ({ id }) => this.removePerson(id),
@@ -371,6 +393,7 @@ class App {
 
   /** Glömmer det som hörde till trädet som visades förut. */
   resetView() {
+    this.sharedJourney = null;   // sätts igen om trädet kommer från en länk till en resa
     this.undoAction = null;
     this.selected = null;
     this.fitted = false;
@@ -383,6 +406,7 @@ class App {
 
   /** Visar trädet i sidans adress. Användarens egna träd ändras inte. Ger false om det inte finns något. */
   async openSharedTree() {
+    if (location.hash.startsWith(JOURNEY_LINK)) return this.openJourneyLink();
     if (!isShareLink(location.hash) || this.storage.mode === 'db' || this.hasUnsavedChanges()) return false;
     let shared;
     try {
@@ -396,6 +420,40 @@ class App {
     this.resetView();
     this.storage.showShared(shared.tree);
     return true;
+  }
+
+  /**
+   * Visar resan i sidans adress. Den visas som ett delat träd, som inte sparas, och resan öppnas direkt.
+   * Koden för resan laddas först nu. Ger false om det inte gick.
+   */
+  async openJourneyLink() {
+    if (this.storage.mode === 'db' || this.hasUnsavedChanges()) return false;
+    let shared;
+    try {
+      const { readJourneyLink } = await import('./journey/journeyLink.js');
+      shared = await readJourneyLink(location.hash);
+    } catch {
+      this.removeLinkFromAddress();
+      toast('Länken till resan är trasig eller avklippt. Be om en ny.', 8000);
+      return false;
+    }
+    this.sharedName = shared.name;
+    this.resetView();
+    this.sharedJourney = shared.root || true;
+    this.storage.showShared(shared.tree);
+    this.replayJourney();
+    return true;
+  }
+
+  /** Öppnar resan från en länk igen, när man har stängt den. */
+  async replayJourney() {
+    try {
+      const { openJourney } = await import('./journey/JourneyView.js');
+      await openJourney(this, { root: typeof this.sharedJourney === 'string' ? this.sharedJourney : null });
+    } catch (error) {
+      console.error(error);
+      toast('Kunde inte öppna resan');
+    }
   }
 
   /** Sparar det delade trädet som ett nytt träd bland användarens egna. */
@@ -415,7 +473,7 @@ class App {
 
   /** Tar bort trädet ur adressen, så att det inte öppnas igen när man laddar om sidan. */
   removeLinkFromAddress() {
-    if (isShareLink(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    if (isShareLink(location.hash) || location.hash.startsWith(JOURNEY_LINK)) history.replaceState(null, '', location.pathname + location.search);
   }
 
   /** Anropas när användaren har sparat trädet som en fil. */
@@ -444,8 +502,48 @@ class App {
     this.render();
   }
 
-  /** Lägger till importerade poster och zoomar sedan så att allt syns. */
-  async importItems(items) {
+  /**
+   * Öppnar resan. Först visas vad som saknas, och har man flera träd får man välja vilket.
+   * treeId är trädet som valdes, t.ex. i Mina träd. Koden och kartan laddas först nu,
+   * så att appen startar lika snabbt som förut.
+   */
+  async openJourney(treeId = null) {
+    if (treeId && (treeId !== this.archive.active || this.storage.mode === 'shared')) {
+      if (this.hasUnsavedChanges()) return;
+      this.showTree(treeId);
+    }
+    const chooseTree = !treeId && this.storage.mode === 'local' && this.archive.trees.length > 1;
+    if (!chooseTree && !Object.keys(this.tree.persons).length) {
+      this.dialogs.close();
+      toast('Lägg till några personer först');
+      return;
+    }
+    try {
+      const { Prepare } = await import('./journey/Prepare.js');
+      this.prepare = new Prepare(this, { chooseTree });
+      await this.prepare.open();
+    } catch (error) {
+      console.error(error);
+      toast('Kunde inte öppna resan');
+    }
+  }
+
+  /** Startar resan från dialogen före resan. */
+  async startJourney() {
+    try {
+      await this.prepare?.start();
+    } catch (error) {
+      console.error(error);
+      toast('Kunde inte öppna resan');
+    }
+  }
+
+  /**
+   * Lägger till importerade poster och zoomar sedan så att allt syns.
+   * Det som redan finns i trädets meta, t.ex. vem som är "jag" och platser, ändras inte av en import.
+   */
+  async importItems(all) {
+    const items = all.filter(([collection, record]) => collection !== 'meta' || !this.tree.meta[record.id]);
     this.fitted = false;
     this.treeChanged();
     await this.storage.saveAll(items);
@@ -461,7 +559,9 @@ class App {
   }
 
   addSampleFamily() {
-    const { items, selected } = createSampleFamily();
+    const { items: all, selected } = createSampleFamily();
+    // En plats som redan finns i trädet kan användaren ha placerat själv. Den ska inte flyttas.
+    const items = all.filter(([collection, record]) => collection !== 'meta' || !this.tree.meta[record.id]);
     this.storage.saveAll(items);
     setTimeout(() => {
       this.select(selected, false);

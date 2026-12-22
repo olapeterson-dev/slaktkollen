@@ -10,10 +10,17 @@
 //   _REL          namnet på en partnerkoppling som inte är gift eller skild, t.ex. sambo
 //   _NOREL        föräldrarna har barn ihop men är inte partner
 //   _SIBL         syskon som är kopplade direkt, utan gemensamma föräldrar
+//   _OCCU         yrket under ett boende (RESI)
+//   _MOVE         samma id på boenden där en familj flyttade ihop
+// Boenden skrivs som RESI med DATE FROM … TO …, PLAC, NOTE (berättelsen) och SOUR (källan).
+// Platser som är placerade på kartan får koordinater i PLAC > MAP > LATI/LONG.
 // Vem som är "jag", egen syskonordning och könet Annat följer inte med i GEDCOM.
 
 import { uid } from './utils.js';
 import { born } from './FamilyTree.js';
+import { isPlaceRecord, placeRecord, savedPlace } from './journey/places.js';
+import { newHomeId } from './journey/homes.js';
+import { cleanChapters } from './journey/edits.js';
 
 /* ---------- datum ---------- */
 
@@ -44,6 +51,24 @@ function fromGedcomDate(date) {
   return text.replace(/^(ABT|ABOUT|EST|CAL)\s+/, 'ca ').replace(/^BEF\s+/, 'före ').replace(/^AFT\s+/, 'efter ');
 }
 
+/** Tiden för ett boende: "FROM 1890 TO 1902", "FROM ABT 1890" eller "TO BEF 1902". */
+function toGedcomPeriod(from, to) {
+  if (from && to) return `FROM ${toGedcomDate(from)} TO ${toGedcomDate(to)}`;
+  if (from) return 'FROM ' + toGedcomDate(from);
+  return to ? 'TO ' + toGedcomDate(to) : '';
+}
+
+/** Motsatsen till toGedcomPeriod. Ger [från, till]. "BET 1890 AND 1902" läses också, som andra program skriver. */
+function fromGedcomPeriod(text) {
+  const value = String(text || '').trim();
+  let m;
+  if (m = value.match(/^FROM\s+(.+?)\s+TO\s+(.+)$/i)) return [fromGedcomDate(m[1]), fromGedcomDate(m[2])];
+  if (m = value.match(/^FROM\s+(.+)$/i)) return [fromGedcomDate(m[1]), ''];
+  if (m = value.match(/^TO\s+(.+)$/i)) return ['', fromGedcomDate(m[1])];
+  if (m = value.match(/^BET\s+(.+?)\s+AND\s+(.+)$/i)) return [fromGedcomDate(m[1]), fromGedcomDate(m[2])];
+  return [fromGedcomDate(value), ''];
+}
+
 /* ---------- kopplingen mellan barn och förälder ---------- */
 
 const PARENT_LABELS = { adoptiv: 'Adopted', styv: 'Step', foster: 'Foster' };
@@ -65,9 +90,9 @@ function fromParentRelation(value = '') {
 
 /* ---------- export ---------- */
 
-/** Trädet som en säkerhetskopia. */
+/** Trädet som en säkerhetskopia, med vem som är "jag", platserna och ändrade kapitel i meta. */
 export function toJSON(tree) {
-  return JSON.stringify({ persons: tree.persons, rels: tree.rels }, null, 1);
+  return JSON.stringify({ persons: tree.persons, rels: tree.rels, meta: tree.meta }, null, 1);
 }
 
 /** Trädet som GEDCOM-text. */
@@ -125,16 +150,35 @@ function personLines(tree, id, ref, asChild, asParent) {
   if (birthName) lines.push(`1 NAME ${p.first || ''} /${birthName}/`, '2 TYPE birth', '2 SURN ' + birthName);
   lines.push('1 SEX ' + (p.sex === 'm' ? 'M' : p.sex === 'f' ? 'F' : 'U'));
 
+  const addPlace = place => {
+    lines.push('2 PLAC ' + place);
+    const saved = savedPlace(tree, place);
+    if (saved) lines.push('3 MAP', '4 LATI ' + coordinate(saved.lat, 'N', 'S'), '4 LONG ' + coordinate(saved.lon, 'E', 'W'));
+  };
   const addEvent = (tag, date, place) => {
     if (!date && !place) return;
     lines.push('1 ' + tag);
     if (date) lines.push('2 DATE ' + toGedcomDate(date));
-    if (place) lines.push('2 PLAC ' + place);
+    if (place) addPlace(place);
   };
+  /** Text på flera rader: första raden efter taggen, resten som CONT en nivå ner. */
+  const addText = (level, tag, text) => String(text).split(/\n/)
+    .forEach((row, i) => lines.push(i ? `${level + 1} CONT ${row}` : `${level} ${tag} ${row}`));
   addEvent('BIRT', p.birth, p.birthPlace);
   addEvent('DEAT', p.death, p.deathPlace);
   if (p.occupation) lines.push('1 OCCU ' + p.occupation);
-  if (p.notes) p.notes.split(/\n/).forEach((text, i) => lines.push((i ? '2 CONT ' : '1 NOTE ') + text));
+  if (p.notes) addText(1, 'NOTE', p.notes);
+  for (const home of p.homes || []) {
+    if (!home.place) continue;
+    lines.push('1 RESI');
+    const period = toGedcomPeriod(home.from, home.to);
+    if (period) lines.push('2 DATE ' + period);
+    addPlace(home.place);
+    if (home.occupation) lines.push('2 _OCCU ' + home.occupation);
+    if (home.story) addText(2, 'NOTE', home.story);
+    if (home.source) addText(2, 'SOUR', home.source);
+    if (home.move) lines.push('2 _MOVE ' + home.move);
+  }
 
   for (const family of asChild) {
     lines.push('1 FAMC ' + family.ref);
@@ -174,31 +218,76 @@ function familyLines(tree, family, personRef) {
   return lines;
 }
 
+/** 55.708 blir "N55.708" och -93.254 blir "W93.254". */
+const coordinate = (value, positive, negative) => (value < 0 ? negative : positive) + Math.abs(value);
+
+/** Motsatsen till coordinate. NaN om det inte går att läsa. */
+function fromCoordinate(text) {
+  const m = String(text || '').trim().match(/^([NSEW])?\s*(-?\d+(?:\.\d+)?)$/i);
+  if (!m) return NaN;
+  return (/[SW]/i.test(m[1] || '') ? -1 : 1) * +m[2];
+}
+
 /* ---------- import ---------- */
 
-/** Läser en säkerhetskopia. Kastar ett fel om texten inte är giltig JSON. */
+/** En familjeflytt får ett nytt id vid import, så att samma fil kan läsas in två gånger utan att flyttarna blandas ihop. */
+function moveRenamer() {
+  const ids = {};
+  return move => move ? ids[move] ||= 'f' + uid() : '';
+}
+
+/** Boenden med nya id:n. Bara kända fält, som text. */
+function copyHomes(homes, renameMove) {
+  if (!Array.isArray(homes)) return null;
+  const text = value => String(value ?? '');
+  const list = homes.filter(home => home && home.place).map(home => {
+    const copy = { id: newHomeId(), place: text(home.place), from: text(home.from), to: text(home.to),
+      occupation: text(home.occupation), story: text(home.story), source: text(home.source) };
+    if (home.move) copy.move = renameMove(home.move);
+    return copy;
+  });
+  return list.length ? list : null;
+}
+
+/**
+ * Läser en säkerhetskopia. Kastar ett fel om texten inte är giltig JSON.
+ * Personerna får nya id:n, och det i meta som pekar på personer pekar på de nya.
+ * Äldre kopior har ingen meta, och de läses som förut.
+ */
 export function fromJSON(text) {
-  const data = JSON.parse(text), newId = {}, items = [];
+  const data = JSON.parse(text), newId = {}, items = [], renameMove = moveRenamer();
   for (const p of Object.values(data.persons || {})) {
-    const id = uid();
+    const id = uid(), person = { ...p, id }, homes = copyHomes(p.homes, renameMove);
+    if (homes) person.homes = homes;
+    else delete person.homes;
     newId[p.id] = id;
-    items.push(['persons', { ...p, id }]);
+    items.push(['persons', person]);
   }
   for (const r of Object.values(data.rels || {})) {
     if (newId[r.a] && newId[r.b]) items.push(['rels', { ...r, id: uid(), a: newId[r.a], b: newId[r.b] }]);
+  }
+  for (const record of Object.values(data.meta || {})) {
+    if (record?.id === 'settings' && newId[record.home]) items.push(['meta', { id: 'settings', home: newId[record.home] }]);
+    else if (isPlaceRecord(record) && Number.isFinite(record.lat) && Number.isFinite(record.lon)) {
+      const place = placeRecord(record.name, record);
+      if (place.id === record.id) items.push(['meta', place]);
+    } else if (record?.id === 'resa' && typeof record === 'object') {
+      items.push(['meta', { id: 'resa', root: newId[record.root] || '', chapters: cleanChapters(record.chapters) }]);
+    }
   }
   return items;
 }
 
 /** Läser GEDCOM-text. */
 export function fromGedcom(text) {
-  const records = parseRecords(text), items = [], newId = {}, now = Date.now();
+  const records = parseRecords(text), items = [], newId = {}, now = Date.now(), renameMove = moveRenamer();
   let count = 0;
   for (const record of records.filter(r => r.tag === 'INDI')) {
-    const person = readPerson(record, now + count++);
+    const person = readPerson(record, now + count++, renameMove);
     newId[record.ref] = person.id;
     items.push(['persons', person]);
   }
+  items.push(...readPlaces(records));
 
   const addRel = (type, a, b, label) => items.push(['rels', { id: uid(), type, a, b, label }]);
 
@@ -242,14 +331,34 @@ function pedigree(child, familyRef) {
   return child.items.find(x => x.tag === 'FAMC' && x.value === familyRef)?.sub.PEDI;
 }
 
+/** Platser med koordinater (PLAC > MAP) i filen, som poster i meta. Samma namn tas bara en gång. */
+function readPlaces(records) {
+  const places = new Map();
+  const visit = node => {
+    if (node.tag === 'PLAC' && node.value) {
+      const map = node.children.find(child => child.tag === 'MAP');
+      const lat = fromCoordinate(map?.children.find(child => child.tag === 'LATI')?.value);
+      const lon = fromCoordinate(map?.children.find(child => child.tag === 'LONG')?.value);
+      const record = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+        ? placeRecord(node.value, { lat, lon, from: 'gedcom' }) : null;
+      if (record && !places.has(record.id)) places.set(record.id, record);
+    }
+    node.children.forEach(visit);
+  };
+  records.filter(r => r.tag === 'INDI').forEach(record => record.items.forEach(visit));
+  return [...places.values()].map(place => ['meta', place]);
+}
+
 /**
- * Delar upp GEDCOM-text i poster: { ref: '@I1@', tag: 'INDI', items: [{ tag, value, sub }] }.
- * items är raderna på nivå 1 och sub är raderna på nivå 2 under dem. Djupare nivåer läses inte.
+ * Delar upp GEDCOM-text i poster: { ref: '@I1@', tag: 'INDI', items: [{ tag, value, sub, children }] }.
+ * items är raderna på nivå 1 och sub är raderna på nivå 2 under dem (bara den första med varje tagg).
+ * children är alla rader en nivå ner, som { tag, value, children }, hur djupt det än går.
  * Lång text är uppdelad: CONT fortsätter på en ny rad och CONC på samma rad.
  */
 function parseRecords(text) {
   const records = {};
-  let record = null, item = null;
+  let record = null;
+  const open = [];   // raden som är öppen på varje nivå
   for (const line of text.split(/\r?\n/)) {
     const m = line.match(/^\s*(\d+)\s+(?:(@[^@]+@)\s+)?(\S+)(?:\s(.*))?$/);
     if (!m) continue;
@@ -257,20 +366,42 @@ function parseRecords(text) {
     if (level === 0) {
       record = ref ? { ref, tag, items: [] } : null;
       if (record) records[ref] = record;
-      item = null;
-    } else if (level === 1 && record) {
-      item = { tag, value, sub: {} };
-      record.items.push(item);
-    } else if (level === 2 && item && (tag === 'CONT' || tag === 'CONC')) {
-      item.value += (tag === 'CONT' ? '\n' : '') + (m[4] || '');
-    } else if (level === 2 && item && !(tag in item.sub)) {
-      item.sub[tag] = value;
+      open.length = 0;
+      continue;
     }
+    const parent = level === 1 ? record : open[level - 1];
+    if (!parent) continue;
+    if (level > 1 && (tag === 'CONT' || tag === 'CONC')) {
+      parent.value += (tag === 'CONT' ? '\n' : '') + (m[4] || '');
+      continue;
+    }
+    const node = { tag, value, children: [] };
+    if (level === 1) {
+      node.sub = {};
+      record.items.push(node);
+    } else {
+      parent.children.push(node);
+      if (level === 2 && !(tag in parent.sub)) parent.sub[tag] = value;
+    }
+    open[level] = node;
+    open.length = level + 1;
   }
   return Object.values(records);
 }
 
-function readPerson(record, created) {
+/** Ett boende (RESI). Null om det inte har någon plats. Hänvisningar till andra poster, t.ex. @S1@, hoppas över. */
+function readHome(item, renameMove) {
+  const child = tag => item.children.find(x => x.tag === tag)?.value || '';
+  const notPointer = text => /^@[^@]+@$/.test(text) ? '' : text;
+  const place = child('PLAC') || child('ADDR');
+  if (!place) return null;
+  const [from, to] = fromGedcomPeriod(child('DATE'));
+  const home = { id: newHomeId(), place, from, to, occupation: child('_OCCU'), story: notPointer(child('NOTE')), source: notPointer(child('SOUR')) };
+  if (child('_MOVE')) home.move = renameMove(child('_MOVE'));
+  return home;
+}
+
+function readPerson(record, created, renameMove) {
   const item = tag => record.items.find(x => x.tag === tag);
   const surnameIn = text => (text.match(/\/(.*)\//) || [])[1];   // efternamnet står mellan snedstreck
   const names = record.items.filter(x => x.tag === 'NAME');
@@ -291,5 +422,12 @@ function readPerson(record, created) {
     occupation: record.items.filter(x => x.tag === 'OCCU' && x.value).map(x => x.value).join(', '),   // man kan ha haft flera
     notes: item('NOTE')?.value || '',
     created,
+    ...homesOf(record, renameMove),
   };
+}
+
+/** { homes } om personen har boenden, annars inget, så att personer utan boenden ser ut som förut. */
+function homesOf(record, renameMove) {
+  const homes = record.items.filter(x => x.tag === 'RESI').map(x => readHome(x, renameMove)).filter(Boolean);
+  return homes.length ? { homes } : {};
 }

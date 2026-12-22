@@ -13,6 +13,8 @@ import { createTreeImage } from './TreeImage.js';
 import { saveFile } from './saveFile.js';
 import { LONG_LINK, createShareLink } from './shareLink.js';
 import { toast } from './toast.js';
+import { HomesEditor } from './journey/HomesEditor.js';
+import { familyChanges } from './journey/homes.js';
 
 const CANCEL = '<button class="btn ghost" data-act="close">Avbryt</button>';
 const EXPORT_HINTS = {
@@ -42,7 +44,10 @@ export class Dialogs {
       this.hideWarning();   // uppgifterna har ändrats och kontrolleras på nytt när man sparar
       if (e.target.id === 'ka' || e.target.id === 'kb') this.showKinship();
     });
-    this.element.addEventListener('input', () => this.hideWarning());
+    this.element.addEventListener('input', e => {
+      this.hideWarning();
+      if (e.target.id === 'h_place') this.homes?.onInput();
+    });
   }
 
   /* ---------- rutan ---------- */
@@ -54,6 +59,7 @@ export class Dialogs {
     return this.element.querySelector(selector);
   }
   open(html) {
+    this.homes = null;   // boendena hör bara till dialogen Redigera person
     this.element.innerHTML = html;
     this.overlay.hidden = false;
     this.find('input:not([type=checkbox]),select,textarea,button')?.focus();
@@ -61,6 +67,7 @@ export class Dialogs {
   close() {
     this.overlay.hidden = true;
     this.element.innerHTML = '';
+    this.homes = null;
   }
 
   /** Markerar en av flera knappar som vald, t.ex. [data-tab]. */
@@ -111,7 +118,9 @@ export class Dialogs {
   /** Utan id skapas en ny person. */
   openPerson(id) {
     const person = id ? this.tree.person(id) : {};
-    this.open(`<h2>${id ? 'Redigera person' : 'Ny person'}</h2>${personFields(person, { withNotes: true })}<div class="foot">${CANCEL}<button class="btn pri" data-act="savep" data-id="${esc(id || '')}">Spara</button></div>`);
+    const homes = new HomesEditor(this.tree, id, this.element);
+    this.open(`<h2>${id ? 'Redigera person' : 'Ny person'}</h2>${personFields(person, { withNotes: true })}<div id="homes">${homes.html()}</div><div class="foot">${CANCEL}<button class="btn pri" data-act="savep" data-id="${esc(id || '')}">Spara</button></div>`);
+    this.homes = homes;   // efter open, som glömmer det förra utkastet
   }
 
   /**
@@ -126,6 +135,8 @@ export class Dialogs {
       toast('Skriv minst ett namn');
       return;
     }
+    const { homes, places, moved } = this.homes?.result() || {};
+    if (homes) fields.homes = homes;
     const button = `data-act="savep" data-id="${esc(id || '')}"`;
     const duplicate = !id && !same && !checked && findDuplicate(tree, fields);
     if (duplicate) {
@@ -142,6 +153,11 @@ export class Dialogs {
 
     if (existing) tree.write('persons', existing, person);
     const savedId = existing || tree.addPerson(fields);
+    // Platserna som valdes, och samma boende hos dem i familjen som flyttade med.
+    for (const place of places || []) tree.write('meta', place.id, place);
+    if (homes) {
+      for (const [other, list] of familyChanges(tree, savedId, homes, moved)) tree.write('persons', other, { ...tree.person(other), homes: list });
+    }
     this.close();
     if (id) this.app.render();
     else this.app.select(savedId);

@@ -10,7 +10,7 @@ const SEXES = [['', 'Okänt'], ['f', 'Kvinna'], ['m', 'Man'], ['x', 'Annat']];
 /** Fält för en person, ifyllda med uppgifterna i p. */
 export function personFields(p, { withNotes = false } = {}) {
   const options = SEXES.map(([value, text]) => `<option value="${value}"${(p.sex || '') === value ? ' selected' : ''}>${text}</option>`).join('');
-  const notes = `<label class="full">Anteckningar<textarea id="f_notes" style="font:15px/1.5 Figtree,sans-serif">${esc(p.notes)}</textarea></label>`;
+  const notes = `<label class="full">Anteckningar<textarea id="f_notes" class="prose">${esc(p.notes)}</textarea></label>`;
   return `<div class="grid2">
     <label>Förnamn (alla)<input id="f_first" value="${esc(p.first)}" autocomplete="off" placeholder="Karl Johan Albin"></label>
     <label>Tilltalsnamn<input id="f_call" value="${esc(p.call)}" autocomplete="off" placeholder="Om annat än första, t.ex. Albin"></label>
