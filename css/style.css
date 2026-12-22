@@ -275,6 +275,25 @@ header .sub {
   color: var(--mut);
 }
 
+#hits .hits-head,
+#hits .hits-more {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-style: italic;
+  color: var(--mut);
+}
+
+#hits .hits-head {
+  border-bottom: 1px solid var(--line);
+}
+
+/* Personer som matchar sökningen. */
+.card.hit {
+  outline: 3px solid var(--acc);
+  outline-offset: 2px;
+}
+
 .hb {
   display: flex;
   gap: 8px;

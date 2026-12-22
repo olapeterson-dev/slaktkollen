@@ -52,6 +52,7 @@ export class Renderer {
     this.layout = layout;
     this.dims = { W: 0, H: 0, gens: 0 };   // trädets mått, se Layout.compute
     this.selected = null;
+    this.matches = null;   // träffarna från sökningen, se setMatches
     this.hovered = null;    // personen under muspekaren, som markeras tillfälligt i stället för den valda
     this.zoom = 1;
     this.dragged = false;   // sant precis när ett drag avslutas, så att det inte också räknas som ett klick
@@ -104,13 +105,40 @@ export class Renderer {
   setHover(id) {
     if (id === this.hovered) return;
     this.hovered = id;
+    this.svg.innerHTML = this.createDrawing(this.focus()).toSvg();
+    this.refreshMarks();
+  }
+
+  /**
+   * Markerar träffarna från sökningen. matches är en Set med id, eller null när ingen söker.
+   * Ritar inte om trädet, utan byter bara markeringen på korten.
+   */
+  setMatches(matches) {
+    this.matches = matches;
+    this.refreshMarks();
+  }
+
+  /** Byter markeringarna på korten som redan är ritade. */
+  refreshMarks() {
     const focus = this.focus(), near = this.near(focus);
-    this.svg.innerHTML = this.createDrawing(focus).toSvg();
     for (const card of this.cards.querySelectorAll('.card')) {
       const id = card.dataset.go;
-      card.classList.toggle('lo', !!focus && !near.has(id));
-      card.classList.toggle('near', near.has(id) && id !== focus);
+      for (const [name, on] of Object.entries(this.marksOf(id, focus, near))) card.classList.toggle(name, on);
     }
+  }
+
+  /**
+   * Markeringarna för ett kort. När man söker tonas de ner som inte matchar, utom den valda.
+   * Annars tonas de ner som inte är nära släkt med den som är vald eller under muspekaren.
+   */
+  marksOf(id, focus, near) {
+    const { matches } = this;
+    return {
+      sel: id === this.selected,
+      lo: matches ? !matches.has(id) && id !== focus : near.size > 0 && !near.has(id),
+      near: near.has(id) && id !== focus,
+      hit: !!matches && matches.has(id),
+    };
   }
 
   /** Alla linjer och texter i trädet. */
@@ -136,8 +164,7 @@ export class Renderer {
 
   cardHtml(id, near = new Set()) {
     const { x, y } = this.layout.pos[id], { sexClass, name, birthName, years, relation } = this.cardContent(id);
-    const marks = (id === this.selected ? ' sel' : '') + (near.size && !near.has(id) ? ' lo' : '') +
-      (near.has(id) && id !== this.focus() ? ' near' : '');
+    const marks = Object.entries(this.marksOf(id, this.focus(), near)).filter(([, on]) => on).map(([name]) => ' ' + name).join('');
     return `<button class="card ${sexClass}${marks}" data-go="${esc(id)}" style="left:${x}px;top:${y}px">
       <b>${esc(name)}</b>${birthName ? `<small>${esc(birthName)}</small>` : ''}<span>${esc(years || NBSP)}</span>${relation ? `<em>${esc(relation)}</em>` : ''}</button>`;
   }

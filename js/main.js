@@ -15,6 +15,7 @@ import { isShareLink, readShareLink } from './shareLink.js';
 import { TreesDialog } from './TreesDialog.js';
 import { createSampleFamily } from './sampleFamily.js';
 import { toast } from './toast.js';
+import { searchPersons } from './search.js';
 
 const MAX_SEARCH_HITS = 8;
 const UNDO_TIME = 10000;             // millisekunder
@@ -68,6 +69,7 @@ class App {
       if (e.key === 'Escape') this.handleEscape();
     });
     this.searchInput.addEventListener('input', () => this.showSearchHits());
+    this.searchInput.addEventListener('focus', () => this.showSearchHits());
     this.searchInput.addEventListener('keydown', e => {
       if (e.key === 'Enter') this.searchHits.querySelector('button')?.click();
     });
@@ -100,6 +102,7 @@ class App {
   /** Ritar om hela sidan. Anropas efter varje ändring. */
   render() {
     if (this.selected && !this.tree.person(this.selected)) this.selected = null;
+    this.renderer.matches = this.searchMatches();   // trädet kan ha ändrats sedan man sökte
     this.renderer.update(this.selected);
     this.panel.render(this.selected, this.storage.mode);
 
@@ -158,16 +161,39 @@ class App {
     this.render();
   }
 
+  /** Id för alla som matchar sökningen, eller null när ingen söker. */
+  searchMatches() {
+    const query = this.searchInput.value.trim();
+    return query ? new Set(searchPersons(this.tree, query).map(hit => hit.id)) : null;
+  }
+
+  /**
+   * Visar träffarna under sökrutan och markerar dem i trädet. Man kan söka på namn, ort, yrke
+   * eller ett ord i anteckningarna. Markeringen ligger kvar tills sökrutan töms.
+   */
   showSearchHits() {
-    const query = this.searchInput.value.trim().toLowerCase(), { tree } = this;
+    const query = this.searchInput.value.trim(), { tree } = this;
+    const hits = searchPersons(tree, query);
+    this.renderer.setMatches(query ? new Set(hits.map(hit => hit.id)) : null);
     if (!query) {
       this.searchHits.hidden = true;
       return;
     }
-    const ids = Object.keys(tree.persons).filter(id => tree.searchText(id).includes(query)).slice(0, MAX_SEARCH_HITS);
-    this.searchHits.innerHTML = ids.map(id => `<button data-go="${esc(id)}">${esc(tree.name(id))} <small>${esc(years(tree.person(id)))}</small></button>`).join('')
-      || '<p class="hint" style="padding:10px 12px;margin:0">Ingen hittades</p>';
+    const shown = hits.slice(0, MAX_SEARCH_HITS), more = hits.length - shown.length;
+    const head = hits.length
+      ? `<p class="hits-head">${hits.length === 1 ? '1 person' : hits.length + ' personer'} – markerade i trädet</p>` : '';
+    this.searchHits.innerHTML = head + (shown.map(({ id, found }) =>
+      `<button data-go="${esc(id)}">${esc(tree.name(id))} <small>${esc(found || years(tree.person(id)))}</small></button>`).join('')
+      || '<p class="hint" style="padding:10px 12px;margin:0">Ingen hittades</p>')
+      + (more > 0 ? `<p class="hits-more">och ${more} till</p>` : '');
     this.searchHits.hidden = false;
+  }
+
+  /** Tömmer sökrutan och tar bort markeringen i trädet. */
+  clearSearch() {
+    this.searchInput.value = '';
+    this.searchHits.hidden = true;
+    this.renderer.setMatches(null);
   }
 
   /* ---------- klick och tangenter ---------- */
@@ -177,6 +203,7 @@ class App {
    * data-go="id" för att gå till en person eller data-act="edit" för något i createActions.
    */
   handleClick(target) {
+    if (!target.closest('.srch')) this.searchHits.hidden = true;   // träffarna stängs, men markeringen ligger kvar
     const button = target.closest('[data-go],[data-act],[data-add],[data-lab],[data-un],[data-sex],[data-tab],[data-pick],[data-ek]');
     if (!button) {
       const onBackground = target.closest('#cv') && !target.closest('.zoom,.empty');
@@ -282,13 +309,13 @@ class App {
     if (this.dialogs.isOpen) this.dialogs.close();
     else if (!this.searchHits.hidden) this.searchHits.hidden = true;
     else if (this.selected) this.deselect();
+    else if (this.searchInput.value) this.clearSearch();
   }
 
   goTo(id, button) {
     if (this.renderer.dragged) return;   // slutet på ett drag, inte ett klick
     this.dialogs.close();
-    this.searchHits.hidden = true;
-    this.searchInput.value = '';
+    this.searchHits.hidden = true;   // sökningen ligger kvar, så att träffarna är markerade
     this.select(id, !button.classList.contains('card'));   // ett kort man klickar på syns redan
   }
 
@@ -397,8 +424,7 @@ class App {
     this.undoAction = null;
     this.selected = null;
     this.fitted = false;
-    this.searchInput.value = '';
-    this.searchHits.hidden = true;
+    this.clearSearch();
     this.dialogs.close();
   }
 
