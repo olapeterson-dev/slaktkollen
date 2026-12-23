@@ -4,7 +4,7 @@
 import { esc, gen } from './utils.js';
 import { years } from './FamilyTree.js';
 import { findDuplicate, newDateProblems } from './checks.js';
-import { labelFields, personFields, readLabel, readPerson } from './forms.js';
+import { labelFields, personFields, readLabel, readMarried, readPerson } from './forms.js';
 import { previewRelations } from './relationPreview.js';
 import { toast } from './toast.js';
 
@@ -290,7 +290,7 @@ export class AddDialog {
     return null;
   }
 
-  /** Kopplingarna som behövs för att id ska bli rätt sorts släkting: [typ, a, b, namn på kopplingen]. */
+  /** Kopplingarna som behövs för att id ska bli rätt sorts släkting: [typ, a, b, namn på kopplingen, vigseldatum]. */
   relationsFor(type, id) {
     const { tree, via, checkedParents } = this, { selected } = this.app, label = readLabel(this.dialogs.element);
     const childOf = (parents, parentLabel) => parents.map(p => ['parent', p, id, parentLabel]);
@@ -298,7 +298,7 @@ export class AddDialog {
     switch (type) {
       case 'parent': return [['parent', id, selected, label], ...parentOf(this.checkedChildren, label)];
       case 'child': return childOf([selected, ...checkedParents], label);
-      case 'partner': return [['partner', selected, id, label], ...parentOf(this.checkedChildren, '')];
+      case 'partner': return [['partner', selected, id, label, readMarried(this.dialogs.element)], ...parentOf(this.checkedChildren, '')];
       case 'sibling': {
         if (!checkedParents.length) return [['sibling', selected, id, label]];
         // Syskonet får samma slags koppling till föräldrarna som den valda personen har.

@@ -22,6 +22,13 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Source Sans 3";
+  src: url(../fonts/source-sans.woff2) format("woff2");
+  font-weight: 400 600;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   --bg: #f4f1e6;      /* papper */
@@ -40,6 +47,8 @@
   --partner: #8f1d14;
   --serif: "IM Fell English", Georgia, serif;
   --sc: "IM Fell English SC", Georgia, serif;
+  /* Rubriker och namn har de gamla typsnitten. Knappar, årtal och all liten text har det här, som är lättare att läsa. */
+  --sans: "Source Sans 3", "Helvetica Neue", Arial, sans-serif;
   /* Barnlinjernas färger, en per familj (se LINE_COLORS i js/Layout.js). Dämpade bläckfärger. */
   --l0: #25344f;
   --l1: #1f4f8f;
@@ -69,7 +78,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 18px/1.45 var(--serif);
+  font: 17px/1.45 var(--sans);
   overflow-x: clip;
   display: flex;
   flex-direction: column;
@@ -108,7 +117,7 @@ button {
   border: 1px solid var(--ink);
   background: var(--card);
   color: var(--ink);
-  font: 400 18px/1.1 var(--sc);
+  font: 500 16px/1.1 var(--sans);
   letter-spacing: .02em;
 }
 
@@ -141,7 +150,7 @@ select,
 textarea {
   width: 100%;
   min-height: 44px;
-  font-size: 18px;
+  font-size: 17px;
   padding: 8px 12px;
   border: 1px solid var(--x);
   border-radius: 0;
@@ -152,13 +161,12 @@ textarea {
 input,
 select,
 textarea.prose {
-  font-family: var(--serif);
+  font-family: var(--sans);
 }
 
 input::placeholder,
 textarea::placeholder {
   color: var(--x);
-  font-style: italic;
 }
 
 textarea {
@@ -168,13 +176,13 @@ textarea {
 
 /* Text som man skriver själv, t.ex. anteckningar. Export och import visar kod och har kvar typsnittet ovanför. */
 textarea.prose {
-  font: 18px/1.45 var(--serif);
+  font: 17px/1.45 var(--sans);
 }
 
 label {
   display: grid;
   gap: 4px;
-  font: 400 17px/1.2 var(--sc);
+  font: 500 15px/1.2 var(--sans);
   color: var(--mut);
 }
 
@@ -220,8 +228,7 @@ header h1 {
 }
 
 header .sub {
-  font-size: 17px;
-  font-style: italic;
+  font-size: 16px;
   color: var(--mut);
 }
 
@@ -271,7 +278,6 @@ header .sub {
 }
 
 #hits small {
-  font-style: italic;
   color: var(--mut);
 }
 
@@ -280,7 +286,6 @@ header .sub {
   margin: 0;
   padding: 8px 12px;
   font-size: 14px;
-  font-style: italic;
   color: var(--mut);
 }
 
@@ -307,7 +312,7 @@ header .sub {
 
 #menubtn::after {
   content: " ▾";
-  font-family: var(--serif);
+  font-family: var(--sans);
 }
 
 #menu {
@@ -329,7 +334,7 @@ header .sub {
   border: 0;
   background: none;
   text-align: left;
-  font: 400 18px/1.1 var(--sc);
+  font: 500 16px/1.1 var(--sans);
 }
 
 #menu button:hover {
@@ -449,7 +454,7 @@ main.nosel aside {
 }
 
 #inner text {
-  font: italic 15px var(--serif);
+  font: 14px var(--sans);
   fill: var(--mut);
   paint-order: stroke;
   stroke: var(--cv);
@@ -504,6 +509,7 @@ main.nosel aside {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  font-family: var(--serif);
 }
 
 /* Med "f. Svensson" under namnet finns det bara plats för en rad. */
@@ -519,7 +525,7 @@ main.nosel aside {
   border: 1px solid var(--ink);
   background: var(--hover);
   color: var(--ink);
-  font: 14px/1 var(--serif);
+  font: 14px/1 var(--sans);
   white-space: nowrap;
 }
 
@@ -545,7 +551,6 @@ main.nosel aside {
 .card small {
   font-size: 14px;
   color: var(--mut);
-  font-style: italic;
   line-height: 1.2;
   margin-top: -1px;
   white-space: nowrap;
@@ -554,7 +559,7 @@ main.nosel aside {
 }
 
 .card em {
-  font-style: italic;
+  font-style: normal;
   font-size: 15px;
   line-height: 1.3;
   color: var(--acc);
@@ -612,7 +617,7 @@ main.nosel aside {
 .zoom .views button {
   width: auto;
   padding: 0 14px;
-  font: 400 18px/1 var(--sc);
+  font: 500 16px/1 var(--sans);
 }
 
 .views button + button {
@@ -627,7 +632,6 @@ main.nosel aside {
 .views p {
   margin: 0;
   padding: 0 12px;
-  font-style: italic;
   white-space: nowrap;
 }
 
@@ -638,7 +642,7 @@ main.nosel aside {
   border: 1px solid var(--ink);
   background: var(--card);
   color: var(--ink);
-  font: 400 22px/1 var(--serif);
+  font: 400 22px/1 var(--sans);
 }
 
 .zoom button:hover {
@@ -648,7 +652,7 @@ main.nosel aside {
 .zoom button[data-act=all] {
   width: auto;
   padding: 0 14px;
-  font: 400 18px/1 var(--sc);
+  font: 500 16px/1 var(--sans);
 }
 
 .empty {
@@ -677,7 +681,6 @@ main.nosel aside {
 }
 
 .empty h2 + p {
-  font-style: italic;
 }
 
 .legend {
@@ -702,7 +705,8 @@ main.nosel aside {
 @media(max-width:860px) {
   main {
     grid-template-columns: 1fr;
-    grid-template-rows: 62vh auto;
+    grid-template-rows: minmax(0,1fr) auto;
+    min-height: 300px;
   }
   .zoom button {
     height: 40px;
@@ -725,7 +729,68 @@ aside {
 @media(max-width:860px) {
   aside {
     border-left: 0;
-    border-top: 1px solid var(--ink);
+    border-top: 2px solid var(--ink);
+    height: 45vh;
+    height: 45dvh;
+    padding-top: 0;
+    overscroll-behavior: contain;
+  }
+
+  /* Panelen kommer upp nerifrån. Trädet får platsen ovanför, så där syns bara det viktigaste. */
+  main:not(.nosel) .zoom,
+  body:has(main:not(.nosel)) #notice {
+    display: none;
+  }
+
+  /* Trädet bakom behåller sin storlek, så att den valda syns när panelen blir mindre igen. */
+  main.tall {
+    grid-template-rows: minmax(0,1fr) 45vh;
+    grid-template-rows: minmax(0,1fr) 45dvh;
+  }
+
+  main.tall aside {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    height: auto;
+    border-top: 0;
+  }
+}
+
+/* Handtaget och krysset överst i panelen på mobilen */
+.sheet {
+  display: none;
+}
+
+@media(max-width:860px) {
+  .sheet {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    margin-right: -12px;
+    padding-left: 32px;
+    background: var(--bg);
+    touch-action: none;
+  }
+  .sheet .grip {
+    flex: 1;
+    height: 44px;
+    border: 0;
+    background: none;
+    display: grid;
+    place-items: center;
+  }
+  .sheet .grip::before {
+    content: "";
+    width: 48px;
+    height: 4px;
+    background: var(--ink);
+  }
+  .sheet .x {
+    width: 44px;
+    font-size: 26px;
+    color: var(--ink);
   }
 }
 
@@ -735,8 +800,7 @@ aside h2 {
 
 .meta {
   color: var(--mut);
-  font-size: 17px;
-  font-style: italic;
+  font-size: 16px;
   margin: 6px 0 0;
 }
 
@@ -746,6 +810,7 @@ aside h2 {
   font-style: italic;
   font-size: 20px;
   color: var(--acc);
+  font-family: var(--serif);
 }
 
 .notes {
@@ -754,7 +819,7 @@ aside h2 {
   border-left: 2px solid var(--ink);
   padding: 10px 12px;
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
 }
 
 .row {
@@ -790,7 +855,7 @@ aside h2 {
   border: 0;
   background: none;
   color: var(--acc);
-  font: 400 17px var(--sc);
+  font: 500 15px var(--sans);
   min-height: 36px;
   padding: 0 4px;
 }
@@ -811,6 +876,7 @@ aside h2 {
   padding: 6px 0;
   min-height: 44px;
   font-size: 18px;
+  font-family: var(--serif);
 }
 
 .rel .go:hover {
@@ -819,9 +885,9 @@ aside h2 {
 
 .rel .go small {
   display: block;
+  font-family: var(--sans);
   color: var(--mut);
   font-size: 15px;
-  font-style: italic;
 }
 
 .chip {
@@ -830,7 +896,6 @@ aside h2 {
   border-radius: 0;
   padding: 3px 10px;
   font-size: 16px;
-  font-style: italic;
   min-height: 32px;
   white-space: nowrap;
 }
@@ -854,8 +919,7 @@ button.chip:hover {
 
 .none {
   color: var(--mut);
-  font-size: 17px;
-  font-style: italic;
+  font-size: 16px;
   padding: 6px 0;
   border-top: 1px solid var(--line);
 }
@@ -864,14 +928,13 @@ button.chip:hover {
   border: 0;
   background: none;
   color: var(--acc);
-  font: 400 18px var(--sc);
+  font: 500 16px var(--sans);
   min-height: 44px;
   padding: 0;
 }
 
 .mode {
   font-size: 16px;
-  font-style: italic;
   color: var(--mut);
   margin-top: 30px;
 }
@@ -929,7 +992,7 @@ button.chip:hover {
   border: 1px solid var(--ink);
   border-radius: 0;
   background: var(--card);
-  font: 400 17px var(--sc);
+  font: 500 15px var(--sans);
 }
 
 .tabs button:hover {
@@ -986,7 +1049,7 @@ button.chip:hover {
   gap: 10px;
   align-items: center;
   color: var(--ink);
-  font: 400 18px var(--serif);
+  font: 400 17px var(--sans);
 }
 
 .checks input {
@@ -1023,7 +1086,6 @@ button.chip:hover {
   color: var(--mut);
   margin-top: 8px;
   font-size: 16px;
-  font-style: italic;
 }
 
 .prev {
@@ -1038,12 +1100,11 @@ button.chip:hover {
 .prev .pl {
   display: flex;
   gap: 10px;
-  font-size: 18px;
+  font-size: 17px;
 }
 
 .prev .pl span {
   color: var(--acc);
-  font-style: italic;
 }
 
 .prev .hint {
@@ -1052,7 +1113,6 @@ button.chip:hover {
 
 .hint {
   font-size: 16px;
-  font-style: italic;
   color: var(--mut);
   margin: 8px 0 0;
 }
@@ -1067,7 +1127,7 @@ button.chip:hover {
   padding: 10px 18px;
   border-radius: 0;
   z-index: 60;
-  font-size: 18px;
+  font-size: 17px;
   max-width: calc(100vw - 24px);
 }
 
@@ -1079,12 +1139,33 @@ button.chip:hover {
   border-radius: 0;
   background: transparent;
   color: var(--bg);
-  font: 400 17px var(--sc);
+  font: 500 15px var(--sans);
 }
 
 /* Länken syns bara som en kort bit, den behöver inte läsas */
 #etxt {
   overflow-wrap: anywhere;
+}
+
+/* Förslag på vigseldatum */
+.checks.weds {
+  max-height: 50vh;
+  overflow: auto;
+  gap: 10px;
+}
+
+.checks.weds label {
+  align-items: flex-start;
+}
+
+.checks.weds input {
+  flex: none;
+}
+
+.checks.weds small {
+  display: block;
+  color: var(--mut);
+  font-size: 15px;
 }
 
 /* Mina träd */
@@ -1102,7 +1183,6 @@ button.chip:hover {
 
 .tree small {
   color: var(--mut);
-  font-style: italic;
   white-space: nowrap;
 }
 
@@ -1117,7 +1197,7 @@ button.chip:hover {
   padding: 12px 14px;
   border: 1px solid var(--acc);
   border-radius: 0;
-  font-size: 17px;
+  font-size: 16px;
 }
 
 .warn ul {
@@ -1134,7 +1214,7 @@ button.chip:hover {
   padding: 10px clamp(16px,2.5vw,28px);
   border-bottom: 1px solid var(--acc);
   background: var(--bg);
-  font-size: 17px;
+  font-size: 16px;
 }
 
 #notice p {
@@ -1197,7 +1277,7 @@ button.chip:hover {
 }
 
 .homeform .checks .label {
-  font: 400 17px var(--sc);
+  font: 500 15px var(--sans);
   color: var(--mut);
 }
 
@@ -1234,11 +1314,10 @@ textarea.short {
 
 .sugg small {
   color: var(--mut);
-  font-style: italic;
 }
 
 .where {
-  font-size: 17px;
+  font-size: 16px;
   margin: 6px 0 10px;
 }
 
@@ -1293,6 +1372,12 @@ textarea.short {
   padding: 8px 0;
 }
 
+/* Yrket. Typsnittet har ingen egen kursiv. */
+.homelist i {
+  font-style: normal;
+  color: var(--mut);
+}
+
 .homelist span {
   flex: 0 0 7em;
   color: var(--mut);
@@ -1302,6 +1387,7 @@ textarea.short {
 .tree .name {
   flex: 1;
   font-size: 19px;
+  font-family: var(--serif);
 }
 
 .prep-place {

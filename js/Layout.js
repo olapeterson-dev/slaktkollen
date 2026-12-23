@@ -16,7 +16,7 @@ import { satisfy, reaches } from './LayoutSolver.js';
 // Alla mått är i pixlar vid 100 % zoom.
 export const CARD_WIDTH = 190;
 export const CARD_HEIGHT = 86;
-export const COUPLE_GAP = 40;      // mellan två partner
+export const COUPLE_GAP = 48;      // mellan två partner
 export const SIBLING_GAP = 32;     // mellan syskon
 export const FAMILY_GAP = 120;     // mellan olika familjer och kusingrupper på samma rad
 export const BRANCH_GAP = 32;      // minsta avstånd mellan en gren och kort på andra rader bredvid den
@@ -394,7 +394,8 @@ export class Layout {
    * Returnerar antalet höjder som behövs.
    */
   assignTracks(routes) {
-    const overlaps = (a, b) => a.x1 < b.x2 + LINE_SPACING && b.x1 < a.x2 + LINE_SPACING;
+    const near = LINE_SPACING + 1e-6;   // även linjer som är precis så här långt ifrån varandra räknas som nära
+    const overlaps = (a, b) => a.x1 <= b.x2 + near && b.x1 <= a.x2 + near;
     const inside = (value, r) => value > r.x1 + 1 && value < r.x2 - 1;
     // Korsningar om a ligger ovanför b: b:s linje från föräldrarna går ner genom a, och a:s linjer till barnen går ner genom b.
     const cost = (a, b) => (inside(b.startX, a) ? 1 : 0) + a.kidXs.filter(k => inside(k, b)).length;

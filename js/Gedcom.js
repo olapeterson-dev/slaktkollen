@@ -18,6 +18,7 @@
 
 import { uid } from './utils.js';
 import { born } from './FamilyTree.js';
+import { canMarry } from './marriages.js';
 import { isPlaceRecord, placeRecord, savedPlace } from './journey/places.js';
 import { newHomeId } from './journey/homes.js';
 import { cleanChapters } from './journey/edits.js';
@@ -203,9 +204,12 @@ function familyLines(tree, family, personRef) {
   if (husband) lines.push('1 HUSB ' + personRef[husband]);
   if (wife) lines.push('1 WIFE ' + personRef[wife]);
   const label = family.rel?.label;
-  if (label === 'gift' || label === 'skild') lines.push('1 MARR');
+  if (canMarry(label)) {
+    lines.push('1 MARR');
+    if (family.rel.married) lines.push('2 DATE ' + toGedcomDate(family.rel.married));
+  }
   if (label === 'skild') lines.push('1 DIV');
-  if (family.rel && label !== 'gift' && label !== 'skild') lines.push('1 _REL ' + label);
+  if (family.rel && !canMarry(label)) lines.push('1 _REL ' + label);
   if (!family.rel && husband && wife) lines.push('1 _NOREL');
 
   for (const child of family.children) {
@@ -289,7 +293,7 @@ export function fromGedcom(text) {
   }
   items.push(...readPlaces(records));
 
-  const addRel = (type, a, b, label) => items.push(['rels', { id: uid(), type, a, b, label }]);
+  const addRel = (type, a, b, label, married) => items.push(['rels', { id: uid(), type, a, b, label, ...(married ? { married } : {}) }]);
 
   const byRef = new Map(records.map(r => [r.ref, r]));
   const seen = new Set();   // ett barn kan finnas i flera familjer med samma förälder
@@ -297,7 +301,10 @@ export function fromGedcom(text) {
     const parents = family.items.filter(x => (x.tag === 'HUSB' || x.tag === 'WIFE') && newId[x.value])
       .map(x => ({ id: newId[x.value], relationTag: x.tag === 'HUSB' ? '_FREL' : '_MREL' }));
     const isCouple = parents.length === 2 && !family.items.some(x => x.tag === '_NOREL');
-    if (isCouple) addRel('partner', parents[0].id, parents[1].id, partnerLabel(family));
+    if (isCouple) {
+      const label = partnerLabel(family), wedding = family.items.find(x => x.tag === 'MARR')?.sub.DATE;
+      addRel('partner', parents[0].id, parents[1].id, label, canMarry(label) && wedding ? fromGedcomDate(wedding) : '');
+    }
 
     for (const item of family.items.filter(x => x.tag === 'CHIL' && newId[x.value])) {
       const child = newId[item.value];

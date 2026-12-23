@@ -13,6 +13,8 @@ import { BackupReminder } from './BackupReminder.js';
 import { TreeArchive } from './TreeArchive.js';
 import { isShareLink, readShareLink } from './shareLink.js';
 import { TreesDialog } from './TreesDialog.js';
+import { MarriagesDialog } from './MarriagesDialog.js';
+import { marriageSuggestions } from './marriages.js';
 import { createSampleFamily } from './sampleFamily.js';
 import { toast } from './toast.js';
 import { searchPersons } from './search.js';
@@ -51,12 +53,15 @@ class App {
     this.kinship = new Kinship(this.tree);
     this.layout = new Layout(this.tree);
     this.renderer = new Renderer(this.tree, this.kinship, this.layout);
-    this.panel = new Panel(this.tree, this.kinship);
+    this.panel = new Panel(this.tree, this.kinship, () => this.deselect());
     this.dialogs = new Dialogs(this.tree, this.kinship, this);
     this.addDialog = new AddDialog(this.tree, this.kinship, this.dialogs, this);
     this.treesDialog = new TreesDialog(this.archive, this.dialogs, this);
 
+    this.marriagesDialog = new MarriagesDialog(this.tree, this.dialogs);
+
     this.stats = document.querySelector('#stats');
+    this.weddingsButton = document.querySelector('#weddings');
     this.views = document.querySelector('#views');
     this.empty = document.querySelector('#empty');
     this.notice = document.querySelector('#notice');
@@ -115,6 +120,9 @@ class App {
     this.renderer.update(this.selected, visible);
     this.panel.render(this.selected, this.storage.mode, view !== 'all' && this.selected !== focusPerson);
     this.renderViews(count, view, focusPerson);
+    const weddings = marriageSuggestions(this.tree).length;   // valet i menyn finns bara när det finns något att föreslå
+    this.weddingsButton.hidden = !weddings;
+    this.weddingsButton.textContent = `Vigseldatum (${weddings})`;
 
     const loading = this.storage.mode === 'loading';
     this.stats.textContent = loading ? 'Laddar…' : [this.treeName, visible ? `Visar ${visible.size} av ${count} personer` : this.statsText(count, this.renderer.dims.gens)].filter(Boolean).join(' · ');
@@ -205,7 +213,7 @@ class App {
     this.render();
     const { visible } = this.renderer;
     if (visible && !visible.has(id)) this.showAround(id);   // personen syns inte i vyn, så flytta den dit
-    else if (center) this.renderer.center(id);
+    else if (center || !this.renderer.isInView(id)) this.renderer.center(id);   // panelen kan ha täckt kortet
   }
 
   deselect() {
@@ -295,6 +303,9 @@ class App {
       openfile: () => this.fileInput.click(),   // visar datorns ruta för att välja fil
       trees: () => this.treesDialog.open(),
       kin: () => dialogs.openKinship(),
+      weddings: () => this.marriagesDialog.open(),
+      saveweddings: () => this.saveWeddings(),
+      usewedding: ({ date }) => dialogs.useWedding(date),
       exp: () => dialogs.openExport(),
       imp: () => dialogs.openImport(),
       help: () => dialogs.openHelp(),
@@ -310,6 +321,8 @@ class App {
       all: () => renderer.fitAll(this.focusPerson),
 
       // sidopanelen
+      sheet: () => this.panel.toggleTall(),
+      closepanel: () => this.deselect(),
       edit: () => dialogs.openPerson(this.selected),
       me: () => this.markAsHome(),
       mvl: () => this.moveSibling(-1),
@@ -422,6 +435,22 @@ class App {
       this.selected = selected;
       this.storage.saveAll(items);
     });
+  }
+
+  /** Sparar vigseldatumen som är valda i dialogen. Går att ångra. */
+  saveWeddings() {
+    const chosen = this.marriagesDialog.chosen, before = chosen.map(rel => this.tree.rels[rel.id]);
+    if (!chosen.length) {
+      toast('Välj minst ett datum');
+      return;
+    }
+    const save = rels => {
+      this.treeChanged();
+      this.storage.saveAll(rels.map(rel => ['rels', rel]));
+    };
+    this.dialogs.close();
+    save(chosen);
+    this.offerUndo(chosen.length === 1 ? '1 vigseldatum sparat' : chosen.length + ' vigseldatum sparade', () => save(before));
   }
 
   /** Visar ett meddelande med knappen Ångra. action är det som händer om man klickar på den. */

@@ -260,8 +260,8 @@ export class FamilyTree {
     return null;
   }
 
-  /** Kopplar ihop två personer. Gör ingenting om kopplingen redan finns. */
-  addRel(type, a, b, label) {
+  /** Kopplar ihop två personer. Gör ingenting om kopplingen redan finns. married är vigseldatumet, för gifta. */
+  addRel(type, a, b, label, married) {
     if (!a || !b || a === b) return;
     if (type === 'parent') {
       const problem = this.parentProblem(a, b);
@@ -274,6 +274,7 @@ export class FamilyTree {
       ((r.a === a && r.b === b) || (type !== 'parent' && r.a === b && r.b === a)));
     if (exists) return;
     const rel = { id: uid(), type, a, b, label: label || '' };
+    if (married) rel.married = married;
     this.write('rels', rel.id, rel);
   }
 }

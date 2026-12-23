@@ -28,7 +28,7 @@ export async function createShareLink(tree, name, page) {
     home: numbers.get(tree.home()) ?? -1,
     persons: people.map(p => FIELDS.map(field => p[field] ?? '')),
     rels: Object.values(tree.rels).filter(r => numbers.has(r.a) && numbers.has(r.b))
-      .map(r => [REL_TYPES.indexOf(r.type), numbers.get(r.a), numbers.get(r.b), r.label || '']),
+      .map(r => [REL_TYPES.indexOf(r.type), numbers.get(r.a), numbers.get(r.b), r.label || '', ...(r.married ? [r.married] : [])]),
   };
   // Boenden: [person, plats, från, till, yrke, berättelse, källa, flytt]. Flytten är ett kort nummer.
   const moves = new Map(), homes = [];
@@ -62,8 +62,8 @@ export async function readShareLink(hash) {
     if (Number.isFinite(order)) fields.ord = order;
     return tree.addPerson(fields);
   });
-  for (const [type, a, b, label] of data.rels) {
-    if (REL_TYPES[type] && ids[a] && ids[b]) tree.addRel(REL_TYPES[type], ids[a], ids[b], String(label));
+  for (const [type, a, b, label, married] of data.rels) {
+    if (REL_TYPES[type] && ids[a] && ids[b]) tree.addRel(REL_TYPES[type], ids[a], ids[b], String(label), String(married ?? ''));
   }
   if (!ids.length) throw new Error('Länken innehåller inga personer');
   if (ids[data.home]) tree.write('meta', 'settings', { id: 'settings', home: ids[data.home] });

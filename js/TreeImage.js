@@ -7,7 +7,8 @@ const PADDING = 60;                // tom kant runt trädet
 const BEST_SCALE = 2;              // dubbel storlek, så att texten är skarp när man zoomar in
 const MAX_SIDE = 16000;            // webbläsare klarar inte hur stora bilder som helst
 const MAX_PIXELS = 100_000_000;
-const FONT = '"IM Fell English", Georgia, serif';
+const NAME_FONT = '18px "IM Fell English", Georgia, serif';
+const SANS = '"Source Sans 3", "Helvetica Neue", Arial, sans-serif';   // samma som --sans i css/style.css
 
 // Utseendet ska stämma med .card och #inner i css/style.css.
 const LINE_COLOR = '#25344f', PARTNER_COLOR = '#8f1d14';
@@ -21,7 +22,7 @@ export function imageScale(width, height) {
 /** Skapar bilden som en Blob. Kastar ett fel om webbläsaren inte klarar det. */
 export async function createTreeImage(renderer) {
   // Canvas väntar inte på typsnitt, så se till att de är laddade först.
-  await Promise.all(['18px', 'italic 15px', '15px'].map(font => document.fonts.load(`${font} ${FONT}`))).catch(() => {});
+  await Promise.all([NAME_FONT, '15px ' + SANS].map(font => document.fonts.load(font))).catch(() => {});
 
   // En egen placering av alla personer, eftersom sidan kanske bara visar en del av trädet.
   const layout = new Layout(renderer.tree), dims = layout.compute();
@@ -82,7 +83,7 @@ function drawLine(ctx, { path, className }, colors) {
 
 /** Text vid en linje, t.ex. "gift", med en kant i bakgrundsfärgen så att den syns ovanpå linjen. */
 function drawLabel(ctx, { x, y, text, anchor, className }, colors) {
-  ctx.font = `italic 15px ${FONT}`;
+  ctx.font = '14px ' + SANS;
   ctx.textAlign = anchor === 'middle' ? 'center' : 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.strokeStyle = colors.background;
@@ -107,16 +108,16 @@ function drawCard(ctx, { sexClass, name, birthName, years, relation }, { x, y },
   ctx.fillRect(x + 1, y, 5, CARD_HEIGHT);
 
   // Raderna på kortet, centrerade på höjden. Raden med årtal tar plats även när den är tom.
-  const rows = [{ text: name, font: '18px', height: 21, color: colors.text }];
-  if (birthName) rows.push({ text: birthName, font: 'italic 14px', height: 16, color: colors.muted });
-  rows.push({ text: years, font: '15px', height: 20, color: colors.muted });
-  if (relation) rows.push({ text: relation, font: 'italic 15px', height: 20, color: colors.accent });
+  const rows = [{ text: name, font: NAME_FONT, height: 21, color: colors.text }];
+  if (birthName) rows.push({ text: birthName, font: '14px ' + SANS, height: 16, color: colors.muted });
+  rows.push({ text: years, font: '15px ' + SANS, height: 20, color: colors.muted });
+  if (relation) rows.push({ text: relation, font: '15px ' + SANS, height: 20, color: colors.accent });
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   let top = y + (CARD_HEIGHT - rows.reduce((sum, row) => sum + row.height, 0)) / 2;
   for (const { text, font, height, color } of rows) {
-    ctx.font = `${font} ${FONT}`;
+    ctx.font = font;
     ctx.fillStyle = color;
     ctx.fillText(shorten(ctx, text, CARD_WIDTH - 30), x + 17, top + height / 2);
     top += height;

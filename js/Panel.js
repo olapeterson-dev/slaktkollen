@@ -19,22 +19,71 @@ const STANDARD_LABELS = [
   'gift', 'sambo', 'särbo', 'förlovad', 'skild', 'partner',
 ];
 const MAX_OTHER_RELATIVES = 40;
+const SWIPE = 40;   // så många pixlar måste fingret dras för att panelen ska öppnas mer eller stängas
 
 export class Panel {
-  constructor(tree, kinship) {
+  /** onClose anropas när man drar ner panelen på mobilen för att stänga den. */
+  constructor(tree, kinship, onClose = () => {}) {
     this.tree = tree;
     this.kinship = kinship;
+    this.onClose = onClose;
     this.element = document.querySelector('#panel');
     this.main = document.querySelector('main');
+    this.shown = null;   // id för personen som visas
+    this.tall = false;   // sant när panelen täcker hela skärmen på mobilen
+    this.swiped = false; // sant precis efter ett drag, så att det inte också räknas som ett klick
+    this.listenForSwipe();
   }
 
   /** selected är id för den valda personen, eller null. mode är läget i Storage.
    *  canFocus är sant när trädet kan visa släkten kring personen i stället för den som visas nu. */
   render(selected, mode, canFocus = false) {
     this.main.classList.toggle('nosel', !selected);   // döljer panelen när ingen är vald
+    if (!selected) this.setTall(false);
     const hint = `<p class="mode">${SAVE_HINTS[mode] || ''}</p>`;
-    if (selected) this.element.innerHTML = this.personHtml(selected, canFocus) + hint;
+    if (selected) this.element.innerHTML = this.handleHtml() + this.personHtml(selected, canFocus) + hint;
     else this.element.innerHTML = this.introHtml() + hint;
+    if (selected !== this.shown) this.element.scrollTop = 0;   // en ny person börjar överst
+    this.shown = selected;
+  }
+
+  /* ---------- på mobilen, där panelen kommer upp nerifrån ---------- */
+
+  /** Handtaget och krysset överst i panelen. Syns bara på små skärmar, se css/style.css. */
+  handleHtml() {
+    return `<div class="sheet"><button class="grip" data-act="sheet" aria-expanded="${this.tall}" aria-label="Visa mer av personen"></button><button class="x" data-act="closepanel" aria-label="Stäng">×</button></div>`;
+  }
+
+  /** Visar panelen på hela skärmen, eller bara på den nedre delen. */
+  setTall(tall) {
+    this.tall = tall;
+    this.main.classList.toggle('tall', tall);
+    this.element.querySelector('.grip')?.setAttribute('aria-expanded', tall);
+  }
+
+  toggleTall() {
+    if (!this.swiped) this.setTall(!this.tall);
+  }
+
+  /** Dra handtaget uppåt för att se mer, och neråt för att se mindre eller stänga. */
+  listenForSwipe() {
+    let startY = null;
+    this.element.addEventListener('pointerdown', e => {
+      startY = e.target.closest('.sheet') ? e.clientY : null;
+      this.swiped = false;
+    });
+    window.addEventListener('pointerup', e => {
+      if (startY == null) return;
+      const distance = e.clientY - startY;
+      startY = null;
+      if (Math.abs(distance) < SWIPE) return;
+      this.swiped = true;
+      setTimeout(() => this.swiped = false, 0);   // efter webbläsarens klick
+      if (distance < 0) this.setTall(true);
+      else if (this.tall) this.setTall(false);
+      else this.onClose();
+    });
+    window.addEventListener('pointercancel', () => startY = null);
   }
 
   introHtml() {
@@ -115,12 +164,13 @@ export class Panel {
     const link = r
       ? `<button class="chip" data-lab="${esc(r.id)}" title="Ändra typ av koppling">${word}</button><button class="x" data-un="${esc(r.id)}" aria-label="Ta bort koppling">×</button>`
       : `<span class="chip" title="Räknas ut automatiskt från föräldrar och syskon">${word}</span><span style="width:36px"></span>`;
-    return `<div class="rel">${this.goButtonHtml(id)}
+    return `<div class="rel">${this.goButtonHtml(id, r?.married ? 'gifta ' + r.married : '')}
       ${link}</div>`;
   }
 
-  goButtonHtml(id) {
-    return `<button class="go" data-go="${esc(id)}">${esc(this.tree.name(id))}<small>${esc(years(this.tree.person(id)))}</small></button>`;
+  goButtonHtml(id, more = '') {
+    const details = [years(this.tree.person(id)), more].filter(Boolean).join(' · ');
+    return `<button class="go" data-go="${esc(id)}">${esc(this.tree.name(id))}<small>${esc(details)}</small></button>`;
   }
 
   /** Vad släktingen är, t.ex. "adoptivfar" eller "mor · gudförälder" om kopplingen har ett eget namn. */

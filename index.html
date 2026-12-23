@@ -7,6 +7,7 @@
 <meta name="claude:search" content="Släktkollen är ett enkelt verktyg för släktforskning där man bygger ett släktträd. Man lägger till personer och kopplar ihop dem som föräldrar, barn, syskon och partner, ger kopplingarna namn som gift, sambo eller adoptiv och ser hela släkten som ett träd. Det räknar också ut släktskap, som farmor, kusin eller svåger, och kan exportera till GEDCOM.">
 <link rel="preload" href="fonts/fell-regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/fell-sc.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/source-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -22,6 +23,7 @@
       <div id="menu" hidden>
         <button data-act="trees">Mina träd</button>
         <button data-act="kin">Släktskap</button>
+        <button data-act="weddings" id="weddings" hidden></button>
         <button data-act="exp">Exportera</button>
         <button data-act="imp">Importera</button>
       </div>

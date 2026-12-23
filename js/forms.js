@@ -1,6 +1,7 @@
 // Formulärfält som används i flera dialoger: uppgifter om en person, och namn på en koppling.
 
 import { esc } from './utils.js';
+import { canMarry } from './marriages.js';
 
 /* ---------- person ---------- */
 
@@ -58,14 +59,15 @@ const LABELS = {
 };
 const OWN = '__own';   // valet "Eget namn…"
 
-/** Fält för att välja namn på en koppling, eller skriva ett eget. */
-export function labelFields(type, label = '') {
+/** Fält för att välja namn på en koppling, eller skriva ett eget. Gifta har också ett vigseldatum. */
+export function labelFields(type, label = '', married = '') {
   const { title, options } = LABELS[type];
   const current = ['biologisk', 'syskon', 'helsyskon'].includes(label) ? '' : label;
   const isOwn = current && !options.some(([value]) => value === current);
   const choices = options.map(([value, text]) => `<option value="${value}"${value === current ? ' selected' : ''}>${text}</option>`).join('');
   return `<label class="full">${title}<select id="flab">${choices}<option value="${OWN}"${isOwn ? ' selected' : ''}>Eget namn…</option></select></label>
-    <input class="full" id="fown" placeholder="T.ex. gudförälder, bonusbarn" value="${isOwn ? esc(current) : ''}"${isOwn ? '' : ' hidden'} aria-label="Eget namn på kopplingen">`;
+    <input class="full" id="fown" placeholder="T.ex. gudförälder, bonusbarn" value="${isOwn ? esc(current) : ''}"${isOwn ? '' : ' hidden'} aria-label="Eget namn på kopplingen">`
+    + (type === 'partner' ? `<label class="full" id="fwed"${canMarry(current) ? '' : ' hidden'}>Vigseldatum (datum eller år)<input id="f_married" value="${esc(married)}" autocomplete="off" placeholder="1961-06-24"></label>` : '');
 }
 
 /** Läser av namnet på kopplingen. */
@@ -74,9 +76,16 @@ export function readLabel(dialog) {
   return value === OWN ? (dialog.querySelector('#fown').value.trim() || 'annan') : value;
 }
 
-/** Visar fältet för eget namn när det är valt. */
+/** Vigseldatumet i dialogen. Tomt om paret inte är gifta. */
+export function readMarried(dialog) {
+  return canMarry(readLabel(dialog)) ? dialog.querySelector('#f_married')?.value.trim() || '' : '';
+}
+
+/** Visar fältet för eget namn när det är valt, och vigseldatumet för gifta. */
 export function toggleOwnLabel(dialog) {
   const own = dialog.querySelector('#fown');
   own.hidden = dialog.querySelector('#flab').value !== OWN;
   if (!own.hidden) own.focus();
+  const wedding = dialog.querySelector('#fwed');
+  if (wedding) wedding.hidden = !canMarry(dialog.querySelector('#flab').value);
 }

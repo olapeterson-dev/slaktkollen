@@ -22,7 +22,7 @@ export function yearRange(date) {
 }
 
 /** Sant för datum som inte finns, t.ex. 1952-02-31 eller 1952-13. */
-function isImpossibleDate(date) {
+export function isImpossibleDate(date) {
   const m = String(date || '').trim().match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/);
   if (!m) return false;
   const month = +m[2], day = +(m[3] ?? 1);
@@ -47,9 +47,19 @@ export function dateProblems(tree, id) {
     else if (death.min - birth.max > MAX_AGE) problems.push(`${name} blev mer än ${MAX_AGE} år`);
   }
   for (const home of person.homes || []) problems.push(...homeProblems(name, home, birth, death));
+  for (const { id: partner, r } of tree.partners(id)) problems.push(...marriageProblems(name, tree.name(partner), r.married, birth, death));
   for (const { id: parent, r } of tree.parents(id)) problems.push(...parentProblems(tree, parent, id, r));
   for (const { id: child, r } of tree.children(id)) problems.push(...parentProblems(tree, id, child, r));
   return problems;
+}
+
+/** Ett vigseldatum som inte finns, eller som ligger före födelsen eller efter döden. */
+function marriageProblems(name, partner, married, birth, death) {
+  const wedding = yearRange(married);
+  if (isImpossibleDate(married)) return [`Vigseldatumet ${married} finns inte`];
+  if (wedding && birth && wedding.max < birth.min) return [`${name} gifte sig med ${partner} före sin egen födelse`];
+  if (wedding && death && wedding.min > death.max) return [`${name} gifte sig med ${partner} efter sin död`];
+  return [];
 }
 
 /** Ett boende som slutar innan det börjar, eller börjar före födelsen eller efter döden. */

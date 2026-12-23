@@ -328,6 +328,14 @@ export class Renderer {
     });
   }
 
+  /** Sant om hela kortet syns på ytan. */
+  isInView(id) {
+    const { view, zoom } = this, box = this.layout.pos[id];
+    if (!box) return false;
+    const x = box.x * zoom - view.scrollLeft, y = box.y * zoom + this.topGap() - view.scrollTop;
+    return x >= 0 && y >= 0 && x + CARD_WIDTH * zoom <= view.clientWidth && y + CARD_HEIGHT * zoom <= view.clientHeight;
+  }
+
   /** Scrollar så att personen hamnar i mitten. */
   center(id) {
     const { view, zoom } = this, box = this.layout.pos[id];

@@ -8,7 +8,9 @@ import { years } from './FamilyTree.js';
 import { toGedcom, fromGedcom, toJSON, fromJSON } from './Gedcom.js';
 import { SAVE_HINTS } from './Panel.js';
 import { findDuplicate, newDateProblems } from './checks.js';
-import { labelFields, personFields, readLabel, readPerson, toggleOwnLabel } from './forms.js';
+import { isImpossibleDate } from './checks.js';
+import { marriageSuggestions } from './marriages.js';
+import { labelFields, personFields, readLabel, readMarried, readPerson, toggleOwnLabel } from './forms.js';
 import { createTreeImage } from './TreeImage.js';
 import { saveFile } from './saveFile.js';
 import { LONG_LINK, createShareLink } from './shareLink.js';
@@ -170,15 +172,32 @@ export class Dialogs {
     if (!r) return;
     const type = r.type === 'parent' ? (r.b === selected ? 'parent' : 'child') : r.type;
     const other = r.a === selected ? r.b : r.a;
-    this.open(`<h2>${esc(this.tree.name(other))}</h2><p class="hint" style="margin:-6px 0 14px">Vad för slags ${REL_NAMES[type]} är det?</p><div class="grid2">${labelFields(type, r.label)}</div>
+    const suggestion = type === 'partner' && marriageSuggestions(this.tree).find(x => x.rel.id === relId);
+    const hint = suggestion ? `<p class="hint" id="wedhint">I anteckningarna står ${esc(suggestion.date)}. <button class="chip" data-act="usewedding" data-date="${esc(suggestion.date)}">Använd</button></p>` : '';
+    this.open(`<h2>${esc(this.tree.name(other))}</h2><p class="hint" style="margin:-6px 0 14px">Vad för slags ${REL_NAMES[type]} är det?</p><div class="grid2">${labelFields(type, r.label, r.married)}</div>${hint}
       <div class="foot">${CANCEL}<button class="btn pri" data-act="savelab" data-id="${esc(relId)}">Spara</button></div>`);
   }
 
   saveLabel(relId) {
     const r = this.tree.rels[relId];
-    if (r) this.tree.write('rels', r.id, { ...r, label: readLabel(this.element) });
+    const married = readMarried(this.element);
+    if (isImpossibleDate(married)) {
+      toast(`Datumet ${married} finns inte`);
+      return;
+    }
+    if (r) {
+      const rel = { ...r, label: readLabel(this.element), married };
+      if (!married) delete rel.married;
+      this.tree.write('rels', r.id, rel);
+    }
     this.close();
     this.app.render();
+  }
+
+  /** Fyller i datumet som föreslås från anteckningarna. */
+  useWedding(date) {
+    this.find('#f_married').value = date;
+    this.find('#wedhint').remove();
   }
 
   /* ---------- hur är de släkt? ---------- */
