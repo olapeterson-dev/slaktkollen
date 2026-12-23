@@ -322,6 +322,7 @@ class App {
 
       // sidopanelen
       sheet: () => this.panel.toggleTall(),
+      morenotes: () => this.panel.toggleNotes(),
       closepanel: () => this.deselect(),
       edit: () => dialogs.openPerson(this.selected),
       me: () => this.markAsHome(),

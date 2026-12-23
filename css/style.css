@@ -814,12 +814,39 @@ aside h2 {
 }
 
 .notes {
-  white-space: pre-wrap;
   background: var(--cv);
   border-left: 2px solid var(--ink);
   padding: 10px 12px;
   margin: 0;
   font-size: 17px;
+}
+
+.notetext {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* En lång anteckning visar bara de första raderna tills man trycker på "Visa mer". */
+.notetext.short {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+
+.morenotes {
+  background: none;
+  border: 0;
+  padding: 8px 0 2px;
+  color: var(--acc);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.source {
+  color: var(--mut);
+  font-size: 15px;
+  margin: 10px 0 0;
 }
 
 .row {

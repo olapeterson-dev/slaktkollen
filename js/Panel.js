@@ -4,6 +4,7 @@ import { esc } from './utils.js';
 import { born, years } from './FamilyTree.js';
 import { prefixOf } from './Kinship.js';
 import { dateProblems } from './checks.js';
+import { splitNotes } from './notes.js';
 import { sortHomes, yearText } from './journey/homes.js';
 
 /** Hur trädet sparas, för varje läge i Storage. */
@@ -19,6 +20,7 @@ const STANDARD_LABELS = [
   'gift', 'sambo', 'särbo', 'förlovad', 'skild', 'partner',
 ];
 const MAX_OTHER_RELATIVES = 40;
+const MIN_HIDDEN = 60;   // en anteckning kortas bara av om minst så många pixlar göms, annars är det ingen vinst
 const SWIPE = 40;   // så många pixlar måste fingret dras för att panelen ska öppnas mer eller stängas
 
 export class Panel {
@@ -31,6 +33,7 @@ export class Panel {
     this.main = document.querySelector('main');
     this.shown = null;   // id för personen som visas
     this.tall = false;   // sant när panelen täcker hela skärmen på mobilen
+    this.allNotes = false; // sant när hela den långa anteckningen visas
     this.swiped = false; // sant precis efter ett drag, så att det inte också räknas som ett klick
     this.listenForSwipe();
   }
@@ -40,11 +43,42 @@ export class Panel {
   render(selected, mode, canFocus = false) {
     this.main.classList.toggle('nosel', !selected);   // döljer panelen när ingen är vald
     if (!selected) this.setTall(false);
+    if (selected !== this.shown) this.allNotes = false;
     const hint = `<p class="mode">${SAVE_HINTS[mode] || ''}</p>`;
     if (selected) this.element.innerHTML = this.handleHtml() + this.personHtml(selected, canFocus) + hint;
     else this.element.innerHTML = this.introHtml() + hint;
     if (selected !== this.shown) this.element.scrollTop = 0;   // en ny person börjar överst
     this.shown = selected;
+    this.shortenNotes();
+  }
+
+  /* ---------- anteckningar ---------- */
+
+  /** Anteckningarna, och källorna på en egen liten rad under. */
+  notesHtml(notes) {
+    const { text, sources } = splitNotes(notes);
+    const source = sources.length ? `<p class="source">${sources.length > 1 ? 'Källor' : 'Källa'}: ${esc(sources.join('; '))}</p>` : '';
+    if (!text) return source;
+    return `<div class="sec"><h3>Anteckningar</h3><div class="notes"><div class="notetext" id="notetext">${esc(text)}</div><button class="morenotes" data-act="morenotes" aria-controls="notetext" hidden></button></div>${source}</div>`;
+  }
+
+  /** Kortar av en lång anteckning och visar knappen "Visa mer". Hur lång den är beror på panelens bredd, så den mäts. */
+  shortenNotes() {
+    const text = this.element.querySelector('.notetext');
+    if (!text) return;
+    const button = this.element.querySelector('.morenotes');
+    text.classList.add('short');
+    const long = text.scrollHeight - text.clientHeight >= MIN_HIDDEN;
+    text.classList.toggle('short', long && !this.allNotes);
+    button.hidden = !long;
+    button.textContent = this.allNotes ? 'Visa mindre' : 'Visa mer';
+    button.setAttribute('aria-expanded', this.allNotes);
+  }
+
+  toggleNotes() {
+    this.allNotes = !this.allNotes;
+    this.shortenNotes();
+    if (!this.allNotes) this.element.querySelector('.notes').scrollIntoView({ block: 'nearest' });
   }
 
   /* ---------- på mobilen, där panelen kommer upp nerifrån ---------- */
@@ -134,7 +168,7 @@ export class Panel {
       ${this.sectionHtml('Barn', tree.children(id), 'child')}
       ${this.sectionHtml('Syskon', siblings, 'sibling')}${siblings.length ? moveButtons : ''}
       ${this.homesHtml(p)}
-      ${p.notes ? `<div class="sec"><h3>Anteckningar</h3><div class="notes">${esc(p.notes)}</div></div>` : ''}
+      ${this.notesHtml(p.notes)}
       ${this.otherRelativesHtml(id)}
       <div class="row last">${home && home !== id ? meButton : ''}<button class="danger" data-act="del">Ta bort ${esc(tree.name(id))}</button></div>
       `;
