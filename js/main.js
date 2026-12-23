@@ -18,7 +18,7 @@ import { marriageSuggestions } from './marriages.js';
 import { createSampleFamily } from './sampleFamily.js';
 import { toast } from './toast.js';
 import { searchPersons } from './search.js';
-import { BIG_TREE, VIEWS, visiblePersons } from './visible.js';
+import { BIG_TREE, VIEWS, visiblePersons, openKey } from './visible.js';
 
 const MAX_SEARCH_HITS = 8;
 const UNDO_TIME = 10000;             // millisekunder
@@ -116,7 +116,7 @@ class App {
     this.renderer.matches = this.searchMatches();   // trädet kan ha ändrats sedan man sökte
     this.tree.reindex();
     const count = Object.keys(this.tree.persons).length, { view, focusPerson } = this;
-    const visible = count ? visiblePersons(this.tree, view, focusPerson) : null;
+    const visible = count ? visiblePersons(this.tree, view, focusPerson, this.renderer.opened) : null;
     this.renderer.update(this.selected, visible);
     this.panel.render(this.selected, this.storage.mode, view !== 'all' && this.selected !== focusPerson);
     this.renderViews(count, view, focusPerson);
@@ -157,12 +157,14 @@ class App {
     this.views.innerHTML = Object.entries(VIEWS).map(([id, text]) =>
       `<button data-view="${id}" aria-pressed="${id === view}">${text}</button>`).join('')
       + (view === 'all' ? '' : `<p>kring <b>${esc(this.tree.name(focusPerson))}</b></p>`)
-      + (away ? `<button data-around="${esc(start)}">Till mig</button>` : '');
+      + (away ? `<button data-around="${esc(start)}">Till mig</button>` : '')
+      + (this.renderer.cards.querySelector('.more[aria-expanded=true]') ? '<button data-act="foldall">Dölj alla</button>' : '');
   }
 
   /** Byter vy. */
   setView(view) {
     if (view !== 'all' && this.selected) this.focus = this.selected;
+    this.renderer.opened.clear();
     this.chosenView = view;
     this.render();
     this.renderer.fitAll(this.focusPerson);
@@ -171,10 +173,34 @@ class App {
   /** Visar släkten kring en person. */
   showAround(id) {
     if (this.renderer.dragged) return;
+    this.renderer.opened.clear();
     this.focus = id;
     if (this.view === 'all') this.chosenView = 'near';
     this.render();
     this.renderer.fitAll(id);
+  }
+
+  /** Fliken på ett kort: visar alla förfäder (side 'up') eller barnen ('down'), eller döljer dem igen. */
+  toggleTab(side, id) {
+    const { renderer } = this, { opened } = renderer, key = openKey(side, id);
+    if (renderer.dragged) return;
+    const before = opened.get(key), open = !before, place = before || renderer.placeOf(id);   // dölj: tillbaka dit man var
+    if (open) opened.set(key, place);
+    else opened.delete(key);
+    this.render();
+    if (this.selected && !renderer.visible.has(this.selected)) {   // den valda doldes, så välj kortet med fliken
+      this.selected = id;
+      this.render();
+    }
+    renderer.keepPlace(id, place, open ? side : null);
+  }
+
+  /** Stänger alla öppnade flikar, så att vyn blir som från början. */
+  foldAll() {
+    this.renderer.opened.clear();
+    this.render();
+    if (this.selected && !this.renderer.visible?.has(this.selected)) this.deselect();   // den valda doldes
+    this.renderer.fitAll(this.focusPerson);
   }
 
   /** Raden under sidhuvudet: en varning om trädet inte sparas, eller en påminnelse om säkerhetskopia. */
@@ -271,17 +297,18 @@ class App {
   handleClick(target) {
     if (!target.closest('#menubtn')) this.toggleMenu(false);
     if (!target.closest('.srch')) this.searchHits.hidden = true;   // träffarna stängs, men markeringen ligger kvar
-    const button = target.closest('[data-go],[data-act],[data-add],[data-lab],[data-un],[data-sex],[data-tab],[data-pick],[data-ek],[data-view],[data-around]');
+    const button = target.closest('[data-go],[data-act],[data-add],[data-lab],[data-un],[data-sex],[data-tab],[data-pick],[data-ek],[data-view],[data-around],[data-unfold]');
     if (!button) {
       const onBackground = target.closest('#cv') && !target.closest('.zoom,.empty');
       if (target === this.dialogs.overlay) this.dialogs.close();
       else if (onBackground && !this.renderer.dragged && this.selected) this.deselect();
       return;
     }
-    const { go, act, add, lab, un, sex, tab, pick, ek, view, around } = button.dataset;
+    const { go, act, add, lab, un, sex, tab, pick, ek, view, around, unfold } = button.dataset;
     if (go) this.goTo(go, button);
     else if (view) this.setView(view);
     else if (around) this.showAround(around);          // visa släkten kring en person
+    else if (unfold) this.toggleTab(unfold, button.dataset.id);   // visa eller dölj fler från ett kort
     else if (add) this.addDialog.open(add);            // lägg till en släkting av en viss typ
     else if (lab) this.dialogs.openLabel(lab);         // ändra namn på en koppling
     else if (un) this.confirmUnlink(un);               // ta bort en koppling
@@ -319,6 +346,7 @@ class App {
       zin: () => renderer.setZoom(renderer.zoom * 1.2),
       zout: () => renderer.setZoom(renderer.zoom / 1.2),
       all: () => renderer.fitAll(this.focusPerson),
+      foldall: () => this.foldAll(),
 
       // sidopanelen
       sheet: () => this.panel.toggleTall(),

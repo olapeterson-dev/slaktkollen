@@ -10,11 +10,41 @@ export const VIEWS = { near: 'Närmaste släkten', ancestors: 'Förfäder', all:
 
 const ids = relatives => relatives.map(x => x.id);
 
-/** Id för alla som ska synas i vyn, eller null när alla ska synas. focus är personen i mitten. */
-export function visiblePersons(tree, view, focus) {
-  if (view === 'near') return nearest(tree, focus);
-  if (view === 'ancestors') return ancestors(tree, focus);
+/**
+ * Id för alla som ska synas i vyn, eller null när alla ska synas. focus är personen i mitten.
+ * opened är flikarna på korten som är öppnade, se openKey.
+ */
+export function visiblePersons(tree, view, focus, opened = new Map()) {
+  if (view === 'near') return withOpened(tree, nearest(tree, focus), opened);
+  if (view === 'ancestors') return withOpened(tree, ancestors(tree, focus), opened);
   return null;
+}
+
+/** En öppnad flik: side är 'up' (alla förfäder) eller 'down' (barnen). */
+export const openKey = (side, id) => side + ' ' + id;
+
+/** De som en flik visar: alla förfäder uppåt, eller barnen med partner och personens egen partner neråt. */
+export function behindTab(tree, side, id) {
+  if (side === 'up') return [...tree.ancestors(id).keys()].filter(other => other !== id);
+  const children = ids(tree.children(id));
+  return [...children, ...[id, ...children].flatMap(other => ids(tree.partners(other)))];
+}
+
+/** Lägger till dem som de öppnade flikarna visar. En flik på ett kort som inte syns räknas inte. */
+function withOpened(tree, visible, opened) {
+  const waiting = new Set(opened.keys());
+  let found = true;
+  while (found) {
+    found = false;
+    for (const key of waiting) {
+      const [side, id] = key.split(/ (.*)/s);
+      if (!visible.has(id)) continue;
+      for (const other of behindTab(tree, side, id)) visible.add(other);
+      waiting.delete(key);
+      found = true;   // den kan ha visat ett kort med en annan öppnad flik
+    }
+  }
+  return visible;
 }
 
 /** Far- och morföräldrar, föräldrar, deras syskon, kusiner, syskon och syskonbarn, partner, barn och barnbarn. */

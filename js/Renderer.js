@@ -4,7 +4,7 @@
 import { esc } from './utils.js';
 import { born, years } from './FamilyTree.js';
 import { CARD_WIDTH, CARD_HEIGHT, COUPLE_GAP, MARGIN_X, MARGIN_Y } from './Layout.js';
-import { partOfTree } from './visible.js';
+import { partOfTree, openKey, behindTab } from './visible.js';
 
 const NBSP = '\u00a0';   // hårt mellanslag, så att raden med årtal tar plats även när den är tom
 const MIN_ZOOM = .03, MAX_ZOOM = 2;   // låg min-zoom så att även stora släkter får plats
@@ -55,6 +55,7 @@ export class Renderer {
     this.dims = { W: 0, H: 0, gens: 0 };   // trädets mått, se Layout.compute
     this.selected = null;
     this.visible = null;   // id för dem som ritas, eller null när alla ritas, se visible.js
+    this.opened = new Map();   // öppnade flikar på korten (openKey i visible.js) och var kortet stod innan
     this.matches = null;   // träffarna från sökningen, se setMatches
     this.hovered = null;    // personen under muspekaren, som markeras tillfälligt i stället för den valda
     this.zoom = 1;
@@ -183,18 +184,22 @@ export class Renderer {
       <b>${esc(name)}</b>${birthName ? `<small>${esc(birthName)}</small>` : ''}<span>${esc(years || NBSP)}</span>${relation ? `<em>${esc(relation)}</em>` : ''}</button>${this.moreHtml(id)}`;
   }
 
-  /** Flikar på kanten av kortet när personen har föräldrar som inte ritas, eller barn och inget av dem ritas. */
+  /**
+   * Flikar på kanten av kortet när personen har föräldrar som inte ritas, eller barn och inget av dem ritas.
+   * Ett tryck visar alla förfäder eller barnen, och då står det "Dölj" på fliken i stället.
+   */
   moreHtml(id) {
     const { tree, visible } = this, { x, y } = this.layout.pos[id];
     if (!visible) return '';
     const children = tree.children(id), anyChild = children.some(c => visible.has(c.id));
     const tab = (relatives, side, sign, word, top) => {
-      const hidden = relatives.filter(r => !visible.has(r.id)).length;
-      if (!hidden) return '';
-      const text = `Visa släkten kring ${tree.name(id)} (${word} som inte syns: ${hidden})`;
-      return `<button class="more ${side}" data-around="${esc(id)}" style="left:${x + CARD_WIDTH / 2}px;top:${top}px" title="${esc(text)}" aria-label="${esc(text)}">${sign} ${hidden}</button>`;
+      const open = this.opened.has(openKey(side, id));
+      if (!open && !relatives.some(r => !visible.has(r.id))) return '';
+      const count = side === 'up' ? behindTab(tree, side, id).filter(other => !visible.has(other)).length : relatives.length;
+      const text = open ? `Dölj ${word} till ${tree.name(id)}` : `Visa ${word} till ${tree.name(id)} (${count})`;
+      return `<button class="more ${side}" data-unfold="${side}" data-id="${esc(id)}" aria-expanded="${open}" style="left:${x + CARD_WIDTH / 2}px;top:${top}px" title="${esc(text)}" aria-label="${esc(text)}">${open ? 'Dölj' : `${sign} ${count}`}</button>`;
     };
-    return tab(tree.parents(id), 'up', '▲', 'föräldrar', y) + tab(anyChild ? [] : children, 'down', '▼', 'barn', y + CARD_HEIGHT);
+    return tab(tree.parents(id), 'up', '▲', 'alla förfäder', y) + tab(anyChild ? [] : children, 'down', '▼', 'barnen', y + CARD_HEIGHT);
   }
 
   /* ---------- linjer ---------- */
@@ -334,6 +339,29 @@ export class Renderer {
     if (!box) return false;
     const x = box.x * zoom - view.scrollLeft, y = box.y * zoom + this.topGap() - view.scrollTop;
     return x >= 0 && y >= 0 && x + CARD_WIDTH * zoom <= view.clientWidth && y + CARD_HEIGHT * zoom <= view.clientHeight;
+  }
+
+  /** Var kortet är på ytan just nu, i pixlar från ytans övre vänstra hörn. */
+  placeOf(id) {
+    const { view, zoom } = this, box = this.layout.pos[id];
+    return { x: box.x * zoom - view.scrollLeft, y: box.y * zoom + this.topGap() - view.scrollTop };
+  }
+
+  /**
+   * Scrollar så att kortet hamnar på platsen place (från placeOf), så att det står stilla när trädet ändras.
+   * Hela kortet ska synas, så en plats utanför kanten flyttas in.
+   * Med side flyttas det så långt upp eller ner att de som just har visats också syns, om det finns plats.
+   */
+  keepPlace(id, place, side = null) {
+    const { view, zoom } = this, { pos } = this.layout, box = pos[id];
+    const edge = 50, last = view.clientHeight - CARD_HEIGHT * zoom - edge;
+    const rows = side ? behindTab(this.tree, side, id).filter(other => pos[other]).map(other => pos[other].y) : [];
+    let { y } = place;
+    if (side === 'up') y = Math.min(last, Math.max(y, (box.y - Math.min(box.y, ...rows)) * zoom + edge));
+    if (side === 'down') y = Math.max(edge, Math.min(y, last - (Math.max(box.y, ...rows) - box.y) * zoom));
+    const x = Math.max(10, Math.min(place.x, view.clientWidth - CARD_WIDTH * zoom - 10));
+    y = Math.max(edge / 2, Math.min(y, last));
+    view.scrollTo({ left: box.x * zoom - x, top: box.y * zoom + this.topGap() - y });
   }
 
   /** Scrollar så att personen hamnar i mitten. */
