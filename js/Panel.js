@@ -13,11 +13,6 @@ export const SAVE_HINTS = {
   local: 'Trädet sparas i den här webbläsaren. Exportera då och då för att ha en kopia.',
 };
 
-const QUICK_ADD = [
-  ['parent', 'Förälder'], ['sibling', 'Syskon'], ['partner', 'Partner'], ['child', 'Barn'],
-  ['grand', 'Mor-/farförälder'], ['aunt', 'Moster/faster/<wbr>morbror/farbror'], ['cousin', 'Kusin'], ['grandchild', 'Barnbarn'],
-];
-
 /** Vanliga namn på kopplingar. De syns redan i släktskapsordet och behöver inte skrivas ut igen. */
 const STANDARD_LABELS = [
   '', 'biologisk', 'adoptiv', 'styv', 'foster', 'halvsyskon', 'styvsyskon', 'fostersyskon', 'syskon', 'helsyskon',
@@ -33,11 +28,12 @@ export class Panel {
     this.main = document.querySelector('main');
   }
 
-  /** selected är id för den valda personen, eller null. mode är läget i Storage. */
-  render(selected, mode) {
+  /** selected är id för den valda personen, eller null. mode är läget i Storage.
+   *  canFocus är sant när trädet kan visa släkten kring personen i stället för den som visas nu. */
+  render(selected, mode, canFocus = false) {
     this.main.classList.toggle('nosel', !selected);   // döljer panelen när ingen är vald
     const hint = `<p class="mode">${SAVE_HINTS[mode] || ''}</p>`;
-    if (selected) this.element.innerHTML = this.personHtml(selected) + hint;
+    if (selected) this.element.innerHTML = this.personHtml(selected, canFocus) + hint;
     else this.element.innerHTML = this.introHtml() + hint;
   }
 
@@ -53,12 +49,12 @@ export class Panel {
     if (!p.homes?.length) return '';
     const rows = sortHomes(p.homes).map(home => {
       const period = [yearText(home.from) || '?', yearText(home.to) || '?'].join('–');
-      return `<li><span>${esc(period)}</span> ${esc(home.place)}${home.occupation ? `, <i>${esc(home.occupation)}</i>` : ''}</li>`;
+      return `<li><span>${esc(period)}</span><div>${esc(home.place)}${home.occupation ? `, <i>${esc(home.occupation)}</i>` : ''}</div></li>`;
     }).join('');
     return `<div class="sec"><h3>Boenden</h3><ul class="homelist">${rows}</ul></div>`;
   }
 
-  personHtml(id) {
+  personHtml(id, canFocus) {
     const { tree } = this, p = tree.person(id), home = tree.home(), siblings = tree.siblings(id);
     const relation = home && home !== id ? this.kinship.kinship(home, id) : null;
     const dateAndPlace = (date, place) => [date, place].filter(Boolean).join(', ');
@@ -73,22 +69,25 @@ export class Panel {
     if (home === id) relationText = '<span class="kin">Det här är du</span>';
     else if (relation) relationText = `<span class="kin">Din ${esc(relation.term)}</span>`;
 
-    const moveButtons = `<div class="row" style="margin-top:8px"><button class="btn ghost" data-act="mvl" style="flex:1">◀ Flytta vänster</button><button class="btn ghost" data-act="mvr" style="flex:1">Flytta höger ▶</button></div>`;
+    const moveButtons = `<div class="row" style="margin-top:8px"><button class="btn ghost" data-act="mvl" style="flex:1" aria-label="Flytta åt vänster bland syskonen" title="Flytta åt vänster bland syskonen">◀ Flytta</button><button class="btn ghost" data-act="mvr" style="flex:1" aria-label="Flytta åt höger bland syskonen" title="Flytta åt höger bland syskonen">Flytta ▶</button></div>`;
+
+    // "Markera som jag" behövs direkt i ett nytt träd. När det är gjort räcker det att den finns längst ner.
+    const meButton = '<button class="btn ghost" data-act="me">Markera som jag</button>';
+    const aroundButton = canFocus ? `<button class="btn ghost" data-around="${esc(id)}">Visa släkten härifrån</button>` : '';
 
     return `<h2>${this.fullNameHtml(id)}</h2>${born(p) ? `<p class="meta" style="margin-top:4px">född ${esc(born(p))}</p>` : ''}
       ${info.length ? `<p class="meta">${info.map(esc).join('<br>')}</p>` : ''}
       ${relationText}
       ${problems.length ? `<div class="warn"><b>Stämmer det här?</b><ul>${problems.map(text => `<li>${esc(text)}</li>`).join('')}</ul></div>` : ''}
-      ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
-      ${this.homesHtml(p)}
-      <div class="row"><button class="btn pri" data-add="parent">+ Lägg till släkting</button><button class="btn" data-act="edit">Redigera</button>${home === id ? '' : '<button class="btn ghost" data-act="me">Markera som jag</button>'}</div>
-      <div class="sec"><h3>Lägg till snabbt</h3><div class="adds" style="margin-top:0">${QUICK_ADD.map(([type, text]) => `<button class="btn" data-add="${type}">+ ${text}</button>`).join('')}</div></div>
+      <div class="row"><button class="btn pri" data-add="parent">+ Lägg till släkting</button><button class="btn" data-act="edit">Redigera</button>${home ? '' : meButton}${aroundButton}</div>
       ${this.sectionHtml('Föräldrar', tree.parents(id), 'parent')}
       ${this.sectionHtml('Partner', tree.partners(id), 'partner')}
-      ${this.sectionHtml('Syskon', siblings, 'sibling')}${siblings.length ? moveButtons : ''}
       ${this.sectionHtml('Barn', tree.children(id), 'child')}
+      ${this.sectionHtml('Syskon', siblings, 'sibling')}${siblings.length ? moveButtons : ''}
+      ${this.homesHtml(p)}
+      ${p.notes ? `<div class="sec"><h3>Anteckningar</h3><div class="notes">${esc(p.notes)}</div></div>` : ''}
       ${this.otherRelativesHtml(id)}
-      <button class="danger" data-act="del">Ta bort ${esc(tree.name(id))}</button>
+      <div class="row last">${home && home !== id ? meButton : ''}<button class="danger" data-act="del">Ta bort ${esc(tree.name(id))}</button></div>
       `;
   }
 

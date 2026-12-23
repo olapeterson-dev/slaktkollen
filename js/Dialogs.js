@@ -110,7 +110,7 @@ export class Dialogs {
   }
 
   openHelp() {
-    this.open(`<h2>Så funkar det</h2><p>Klicka på ett kort i trädet för att se personen, ändra kopplingar och lägga till förälder, syskon, partner eller barn.</p><p>Klicka på bakgrunden för att stänga panelen igen. Dra i bakgrunden för att flytta runt, och använd − och + för att zooma. <b>Visa allt</b> visar hela trädet.</p><p>Tips: välj dig själv och klicka på <b>Markera som jag</b>, så visar varje kort hur personen är släkt med dig.</p><p class="hint">${SAVE_HINTS[this.app.storage.mode] || SAVE_HINTS.local}</p><div class="foot"><button class="btn pri" data-act="close">Okej</button></div>`);
+    this.open(`<h2>Så funkar det</h2><p>Klicka på ett kort i trädet för att se personen, ändra kopplingar och lägga till förälder, syskon, partner eller barn.</p><p>Klicka på bakgrunden för att stänga panelen igen. Dra i bakgrunden för att flytta runt, och använd − och + för att zooma. <b>Passa in</b> zoomar så att allt får plats.</p><p>Ett stort träd visas en del i taget. Välj <b>Närmaste släkten</b>, <b>Förfäder</b> eller <b>Hela trädet</b> ovanför trädet. En flik med ▲ eller ▼ på ett kort betyder att personen har föräldrar eller barn som inte syns. Klicka på den för att visa släkten kring den personen.</p><p>Tips: välj dig själv och klicka på <b>Markera som jag</b>, så visar varje kort hur personen är släkt med dig.</p><p class="hint">${SAVE_HINTS[this.app.storage.mode] || SAVE_HINTS.local}</p><div class="foot"><button class="btn pri" data-act="close">Okej</button></div>`);
   }
 
   /* ---------- ny person och redigera person ---------- */

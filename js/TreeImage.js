@@ -1,7 +1,7 @@
 // Gör en bild (PNG) av hela trädet, oavsett vad som syns på skärmen.
 // Bilden ritas på en canvas med samma placering och linjer som på sidan, och alltid i ljusa färger.
 
-import { CARD_WIDTH, CARD_HEIGHT, LINE_COLORS, MARGIN_X, MARGIN_Y } from './Layout.js';
+import { Layout, CARD_WIDTH, CARD_HEIGHT, LINE_COLORS, MARGIN_X, MARGIN_Y } from './Layout.js';
 
 const PADDING = 60;                // tom kant runt trädet
 const BEST_SCALE = 2;              // dubbel storlek, så att texten är skarp när man zoomar in
@@ -23,7 +23,9 @@ export async function createTreeImage(renderer) {
   // Canvas väntar inte på typsnitt, så se till att de är laddade först.
   await Promise.all(['18px', 'italic 15px', '15px'].map(font => document.fonts.load(`${font} ${FONT}`))).catch(() => {});
 
-  const { dims, layout } = renderer;
+  // En egen placering av alla personer, eftersom sidan kanske bara visar en del av trädet.
+  const layout = new Layout(renderer.tree), dims = layout.compute();
+  const whole = Object.assign(Object.create(renderer), { layout, dims, visible: null });
   const width = dims.cw + 2 * PADDING, height = dims.ch + 2 * PADDING;
   // Mobiler klarar mindre bilder än datorer. Prova med mindre tills det går.
   for (let scale = imageScale(width, height), tries = 0; tries < 4; scale /= 2, tries++) {
@@ -38,10 +40,10 @@ export async function createTreeImage(renderer) {
     ctx.fillRect(0, 0, width, height);
     ctx.translate(PADDING - MARGIN_X, PADDING - MARGIN_Y);
 
-    const drawing = renderer.createDrawing(null);
+    const drawing = whole.createDrawing(null);
     drawing.lines.forEach(line => drawLine(ctx, line, colors));
     drawing.texts.forEach(text => drawLabel(ctx, text, colors));
-    for (const id in layout.pos) drawCard(ctx, renderer.cardContent(id), layout.pos[id], colors);
+    for (const id in layout.pos) drawCard(ctx, whole.cardContent(id), layout.pos[id], colors);
 
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (blob) return blob;

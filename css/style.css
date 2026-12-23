@@ -300,6 +300,42 @@ header .sub {
   flex-wrap: wrap;
 }
 
+/* Menyn i sidhuvudet */
+.menu {
+  position: relative;
+}
+
+#menubtn::after {
+  content: " ▾";
+  font-family: var(--serif);
+}
+
+#menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  width: max-content;
+  min-width: 100%;
+  background: var(--card);
+  border: 1px solid var(--ink);
+}
+
+#menu button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: 400 18px/1.1 var(--sc);
+}
+
+#menu button:hover {
+  background: var(--hover);
+}
+
 /* ---------- Trädet: ytan, linjerna och korten ---------- */
 
 main {
@@ -323,7 +359,15 @@ main.nosel aside {
   }
 }
 
+/* Knapparna för trädet överst, och trädet under dem. */
+.treecol {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 #cv {
+  flex: 1;
   position: relative;
   overflow: auto;
   background-color: var(--cv);
@@ -419,14 +463,14 @@ main.nosel aside {
 
 .card {
   position: absolute;
-  width: 170px;
+  width: 190px;
   height: 86px;
   border-radius: 0;
   border: 1px solid var(--ink);
   background: var(--card);
   color: var(--ink);
   text-align: left;
-  padding: 5px 10px 5px 16px;
+  padding: 2px 10px 2px 16px;
   display: grid;
   align-content: center;
   gap: 0;
@@ -454,10 +498,42 @@ main.nosel aside {
 .card b {
   font-weight: 400;
   font-size: 18px;
-  line-height: 1.15;
-  white-space: nowrap;
+  line-height: 1.1;
+  /* Långa namn får två rader. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* Med "f. Svensson" under namnet finns det bara plats för en rad. */
+.card b:has(+ small) {
+  -webkit-line-clamp: 1;
+}
+
+/* Flik på ett kort där personen har släkt som inte visas. */
+.more {
+  position: absolute;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--ink);
+  background: var(--hover);
+  color: var(--ink);
+  font: 14px/1 var(--serif);
+  white-space: nowrap;
+}
+
+.more.up {
+  transform: translate(-50%,-100%);
+}
+
+.more.down {
+  transform: translate(-50%,0);
+}
+
+.more:hover {
+  background: var(--ink);
+  color: var(--bg);
 }
 
 .card span {
@@ -489,6 +565,7 @@ main.nosel aside {
 
 .card.sel {
   border: 2px solid var(--acc);
+  padding: 1px 9px 1px 15px;
 }
 
 .card:hover {
@@ -504,6 +581,11 @@ main.nosel aside {
   opacity: .35;
 }
 
+/* När bara en del av trädet visas är det lätt att hitta ändå. Då ska allt gå att läsa. */
+#cv.part .lo {
+  opacity: .65;
+}
+
 .card.near:not(.sel) {
   border-color: var(--acc);
 }
@@ -513,17 +595,40 @@ main.nosel aside {
 }
 
 .zoom {
-  position: sticky;
-  left: 12px;
-  top: 12px;
-  z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  margin: 0 12px;
-  height: 0;
-  overflow: visible;
-  transform: translateY(12px);
-  width: max-content;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-right: auto;
+}
+
+.zoom .views button {
+  width: auto;
+  padding: 0 14px;
+  font: 400 18px/1 var(--sc);
+}
+
+.views button + button {
+  margin-left: -1px;
+}
+
+.zoom .views button[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.views p {
+  margin: 0;
+  padding: 0 12px;
+  font-style: italic;
+  white-space: nowrap;
 }
 
 .zoom button {
@@ -541,6 +646,8 @@ main.nosel aside {
 }
 
 .zoom button[data-act=all] {
+  width: auto;
+  padding: 0 14px;
   font: 400 18px/1 var(--sc);
 }
 
@@ -597,8 +704,12 @@ main.nosel aside {
     grid-template-columns: 1fr;
     grid-template-rows: 62vh auto;
   }
-  #cv {
-    min-height: 62vh;
+  .zoom button {
+    height: 40px;
+  }
+  .zoom .views button {
+    padding: 0 9px;
+    font-size: 16px;
   }
 }
 
@@ -642,7 +753,7 @@ aside h2 {
   background: var(--cv);
   border-left: 2px solid var(--ink);
   padding: 10px 12px;
-  margin: 12px 0 0;
+  margin: 0;
   font-size: 18px;
 }
 
@@ -651,6 +762,15 @@ aside h2 {
   gap: 8px;
   flex-wrap: wrap;
   margin: 16px 0 4px;
+}
+
+.row.last {
+  justify-content: space-between;
+  margin-top: 28px;
+}
+
+.row.last .ghost {
+  padding-left: 0;
 }
 
 .sec {
@@ -740,21 +860,7 @@ button.chip:hover {
   border-top: 1px solid var(--line);
 }
 
-.adds {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 22px;
-}
-
-.adds .btn {
-  font-size: 16px;
-  line-height: 1.15;
-  padding: 6px 8px;
-}
-
 .danger {
-  margin-top: 28px;
   border: 0;
   background: none;
   color: var(--acc);
@@ -1182,13 +1288,13 @@ textarea.short {
 }
 
 .homelist li {
+  display: flex;
   border-top: 1px solid var(--line);
   padding: 8px 0;
 }
 
 .homelist span {
-  display: inline-block;
-  min-width: 7.5em;
+  flex: 0 0 7em;
   color: var(--mut);
 }
 

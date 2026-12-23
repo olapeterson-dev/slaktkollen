@@ -4,9 +4,11 @@
 import { esc } from './utils.js';
 import { born, years } from './FamilyTree.js';
 import { CARD_WIDTH, CARD_HEIGHT, COUPLE_GAP, MARGIN_X, MARGIN_Y } from './Layout.js';
+import { partOfTree } from './visible.js';
 
 const NBSP = '\u00a0';   // hårt mellanslag, så att raden med årtal tar plats även när den är tom
-const MIN_ZOOM = .1, MAX_ZOOM = 2;   // låg min-zoom så att även stora släkter får plats
+const MIN_ZOOM = .03, MAX_ZOOM = 2;   // låg min-zoom så att även stora släkter får plats
+const READABLE_ZOOM = .7;             // under det går texten på korten knappt att läsa
 const DRAG_THRESHOLD = 5;
 const HOP_RADIUS = 5;     // bågen där en linje hoppar över en annan   // så många pixlar måste musen flyttas för att räknas som drag och inte klick
 
@@ -52,6 +54,7 @@ export class Renderer {
     this.layout = layout;
     this.dims = { W: 0, H: 0, gens: 0 };   // trädets mått, se Layout.compute
     this.selected = null;
+    this.visible = null;   // id för dem som ritas, eller null när alla ritas, se visible.js
     this.matches = null;   // träffarna från sökningen, se setMatches
     this.hovered = null;    // personen under muspekaren, som markeras tillfälligt i stället för den valda
     this.zoom = 1;
@@ -65,8 +68,13 @@ export class Renderer {
     this.listenForZoomAndDrag();
   }
 
-  /** Räknar om placeringen och ritar trädet. selected är id för den valda personen, eller null. */
-  update(selected) {
+  /**
+   * Räknar om placeringen och ritar trädet. selected är id för den valda personen, eller null.
+   * visible är id för dem som ska ritas, eller null för alla.
+   */
+  update(selected, visible = null) {
+    this.visible = visible;
+    this.layout.tree = visible ? partOfTree(this.tree, visible) : this.tree;
     this.dims = this.layout.compute();
     this.selected = selected;
     if (this.hovered && !this.layout.pos[this.hovered]) this.hovered = null;
@@ -78,6 +86,7 @@ export class Renderer {
     const { W, H } = this.dims, { zoom } = this;
     this.stage.style.width = W * zoom + 'px';
     this.stage.style.height = H * zoom + 'px';
+    this.stage.style.marginTop = this.topGap() + 'px';
     this.inner.style.transform = `scale(${zoom})`;
     this.inner.style.width = W + 'px';
     this.inner.style.height = H + 'px';
@@ -87,6 +96,11 @@ export class Renderer {
     const near = this.near(this.focus());
     this.svg.innerHTML = this.createDrawing(this.focus()).toSvg();
     this.cards.innerHTML = Object.keys(this.layout.pos).map(id => this.cardHtml(id, near)).join('');
+  }
+
+  /** Luften ovanför ett träd som är lägre än ytan, så att det hamnar i mitten. */
+  topGap() {
+    return Math.max(0, (this.view.clientHeight - this.dims.H * this.zoom) / 2) || 0;
   }
 
   /** Personen som markeras: den under muspekaren, annars den valda. */
@@ -166,7 +180,21 @@ export class Renderer {
     const { x, y } = this.layout.pos[id], { sexClass, name, birthName, years, relation } = this.cardContent(id);
     const marks = Object.entries(this.marksOf(id, this.focus(), near)).filter(([, on]) => on).map(([name]) => ' ' + name).join('');
     return `<button class="card ${sexClass}${marks}" data-go="${esc(id)}" style="left:${x}px;top:${y}px">
-      <b>${esc(name)}</b>${birthName ? `<small>${esc(birthName)}</small>` : ''}<span>${esc(years || NBSP)}</span>${relation ? `<em>${esc(relation)}</em>` : ''}</button>`;
+      <b>${esc(name)}</b>${birthName ? `<small>${esc(birthName)}</small>` : ''}<span>${esc(years || NBSP)}</span>${relation ? `<em>${esc(relation)}</em>` : ''}</button>${this.moreHtml(id)}`;
+  }
+
+  /** Flikar på kanten av kortet när personen har föräldrar som inte ritas, eller barn och inget av dem ritas. */
+  moreHtml(id) {
+    const { tree, visible } = this, { x, y } = this.layout.pos[id];
+    if (!visible) return '';
+    const children = tree.children(id), anyChild = children.some(c => visible.has(c.id));
+    const tab = (relatives, side, sign, word, top) => {
+      const hidden = relatives.filter(r => !visible.has(r.id)).length;
+      if (!hidden) return '';
+      const text = `Visa släkten kring ${tree.name(id)} (${word} som inte syns: ${hidden})`;
+      return `<button class="more ${side}" data-around="${esc(id)}" style="left:${x + CARD_WIDTH / 2}px;top:${top}px" title="${esc(text)}" aria-label="${esc(text)}">${sign} ${hidden}</button>`;
+    };
+    return tab(tree.parents(id), 'up', '▲', 'föräldrar', y) + tab(anyChild ? [] : children, 'down', '▼', 'barn', y + CARD_HEIGHT);
   }
 
   /* ---------- linjer ---------- */
@@ -268,16 +296,35 @@ export class Renderer {
 
   /* ---------- zoom och scrollning ---------- */
 
-  /** Zoomar så att hela trädet syns. */
-  fitAll() {
+  /** Zoomar så att allt som ritas syns. Går det inte att läsa då visas i stället trakten kring personen focus. */
+  fitAll(focus = null) {
     const { view, dims } = this;
     if (!dims.cw) return;
-    const fits = Math.min((view.clientWidth - 60) / dims.cw, (view.clientHeight - 120) / dims.ch);
-    this.zoom = Math.min(1, Math.max(MIN_ZOOM, fits));
+    const fits = Math.min((view.clientWidth - 60) / dims.cw, (view.clientHeight - 90) / dims.ch);
+    const tooSmall = focus && this.visible && fits < READABLE_ZOOM;
+    this.zoom = Math.min(1, Math.max(tooSmall ? READABLE_ZOOM : MIN_ZOOM, fits));
     this.draw();
+    if (tooSmall) {
+      this.showNear(focus);
+      return;
+    }
     view.scrollTo({
       left: (MARGIN_X + dims.cw / 2) * this.zoom - view.clientWidth / 2,
-      top: (MARGIN_Y + dims.ch / 2) * this.zoom - (view.clientHeight + 56) / 2,
+      top: (MARGIN_Y + dims.ch / 2) * this.zoom - view.clientHeight / 2,
+    });
+  }
+
+  /** Som center, men utan att visa mer tom yta utanför trädet än vad som behövs. */
+  showNear(id) {
+    const { view, zoom, dims } = this, box = this.layout.pos[id], edge = 40;
+    const scroll = (middle, margin, size, length) => {
+      const first = margin * zoom - edge, last = (margin + size) * zoom + edge - length;
+      if (last < first) return (first + last) / 2;   // allt får plats: lägg det i mitten
+      return Math.min(last, Math.max(first, middle * zoom - length / 2));
+    };
+    view.scrollTo({
+      left: scroll(middleX(box), MARGIN_X, dims.cw, view.clientWidth),
+      top: scroll(box.y + CARD_HEIGHT / 2, MARGIN_Y, dims.ch, view.clientHeight),
     });
   }
 
@@ -296,7 +343,7 @@ export class Renderer {
   setZoom(zoom) {
     const { view } = this;
     const middle = (view.scrollLeft + view.clientWidth / 2) / this.zoom;
-    const center = (view.scrollTop + view.clientHeight / 2) / this.zoom;
+    const center = (view.scrollTop + view.clientHeight / 2 - this.topGap()) / this.zoom;
     this.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
     this.draw();
     view.scrollLeft = middle * this.zoom - view.clientWidth / 2;

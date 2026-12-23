@@ -16,6 +16,7 @@ import { TreesDialog } from './TreesDialog.js';
 import { createSampleFamily } from './sampleFamily.js';
 import { toast } from './toast.js';
 import { searchPersons } from './search.js';
+import { BIG_TREE, VIEWS, visiblePersons } from './visible.js';
 
 const MAX_SEARCH_HITS = 8;
 const UNDO_TIME = 10000;             // millisekunder
@@ -27,6 +28,8 @@ const JOURNEY_LINK = '#r1=';
 class App {
   constructor() {
     this.selected = null;   // id för den valda personen
+    this.chosenView = null; // 'near', 'ancestors' eller 'all', eller null när användaren inte har valt
+    this.focus = null;      // personen som vyn visar släkten kring, eller null för "jag"
     this.fitted = false;    // sant när trädet har zoomats så att allt syns
     this.sharedName = '';   // namnet på trädet som kom från en länk
     this.undoAction = null; // lägger tillbaka det som togs bort senast
@@ -54,9 +57,12 @@ class App {
     this.treesDialog = new TreesDialog(this.archive, this.dialogs, this);
 
     this.stats = document.querySelector('#stats');
+    this.views = document.querySelector('#views');
     this.empty = document.querySelector('#empty');
     this.notice = document.querySelector('#notice');
     this.treesButton = document.querySelector('header [data-act=trees]');
+    this.menu = document.querySelector('#menu');
+    this.menuButton = document.querySelector('#menubtn');
     this.searchInput = document.querySelector('#q');
     this.searchHits = document.querySelector('#hits');
     this.fileInput = document.querySelector('#openfile');
@@ -103,11 +109,15 @@ class App {
   render() {
     if (this.selected && !this.tree.person(this.selected)) this.selected = null;
     this.renderer.matches = this.searchMatches();   // trädet kan ha ändrats sedan man sökte
-    this.renderer.update(this.selected);
-    this.panel.render(this.selected, this.storage.mode);
+    this.tree.reindex();
+    const count = Object.keys(this.tree.persons).length, { view, focusPerson } = this;
+    const visible = count ? visiblePersons(this.tree, view, focusPerson) : null;
+    this.renderer.update(this.selected, visible);
+    this.panel.render(this.selected, this.storage.mode, view !== 'all' && this.selected !== focusPerson);
+    this.renderViews(count, view, focusPerson);
 
-    const count = Object.keys(this.tree.persons).length, loading = this.storage.mode === 'loading';
-    this.stats.textContent = loading ? 'Laddar…' : [this.treeName, this.statsText(count, this.renderer.dims.gens)].filter(Boolean).join(' · ');
+    const loading = this.storage.mode === 'loading';
+    this.stats.textContent = loading ? 'Laddar…' : [this.treeName, visible ? `Visar ${visible.size} av ${count} personer` : this.statsText(count, this.renderer.dims.gens)].filter(Boolean).join(' · ');
     this.treesButton.hidden = this.storage.mode === 'db';   // databasen på claude.ai har bara ett träd
     this.empty.hidden = count > 0 || loading;
     this.renderNotice(count);
@@ -115,8 +125,48 @@ class App {
     // Första gången det finns något att visa: zooma så att hela trädet syns.
     if (!this.fitted && count && !loading) {
       this.fitted = true;
-      setTimeout(() => this.renderer.fitAll(), 350);
+      setTimeout(() => this.renderer.fitAll(this.focusPerson), 350);
     }
+  }
+
+  /** Vyn som visas. Ett stort träd börjar med de närmaste, ett litet visas helt. */
+  get view() {
+    return this.chosenView || (Object.keys(this.tree.persons).length > BIG_TREE ? 'near' : 'all');
+  }
+
+  /** Personen i mitten av vyn: den man har valt att visa släkten kring, annars "jag", annars den som lades till först. */
+  get focusPerson() {
+    const { tree } = this;
+    if (this.focus && tree.person(this.focus)) return this.focus;
+    return tree.home() || Object.values(tree.persons).sort((a, b) => (a.created || 0) - (b.created || 0))[0]?.id || null;
+  }
+
+  /** Knapparna för att välja vy, och vem vyn handlar om. */
+  renderViews(count, view, focusPerson) {
+    this.views.parentElement.hidden = !count;
+    this.renderer.view.classList.toggle('part', view !== 'all');
+    const start = this.tree.home(), away = view !== 'all' && start && start !== focusPerson;
+    this.views.innerHTML = Object.entries(VIEWS).map(([id, text]) =>
+      `<button data-view="${id}" aria-pressed="${id === view}">${text}</button>`).join('')
+      + (view === 'all' ? '' : `<p>kring <b>${esc(this.tree.name(focusPerson))}</b></p>`)
+      + (away ? `<button data-around="${esc(start)}">Till mig</button>` : '');
+  }
+
+  /** Byter vy. */
+  setView(view) {
+    if (view !== 'all' && this.selected) this.focus = this.selected;
+    this.chosenView = view;
+    this.render();
+    this.renderer.fitAll(this.focusPerson);
+  }
+
+  /** Visar släkten kring en person. */
+  showAround(id) {
+    if (this.renderer.dragged) return;
+    this.focus = id;
+    if (this.view === 'all') this.chosenView = 'near';
+    this.render();
+    this.renderer.fitAll(id);
   }
 
   /** Raden under sidhuvudet: en varning om trädet inte sparas, eller en påminnelse om säkerhetskopia. */
@@ -153,7 +203,9 @@ class App {
   select(id, center = true) {
     this.selected = id;
     this.render();
-    if (center) this.renderer.center(id);
+    const { visible } = this.renderer;
+    if (visible && !visible.has(id)) this.showAround(id);   // personen syns inte i vyn, så flytta den dit
+    else if (center) this.renderer.center(id);
   }
 
   deselect() {
@@ -181,7 +233,7 @@ class App {
     }
     const shown = hits.slice(0, MAX_SEARCH_HITS), more = hits.length - shown.length;
     const head = hits.length
-      ? `<p class="hits-head">${hits.length === 1 ? '1 person' : hits.length + ' personer'} – markerade i trädet</p>` : '';
+      ? `<p class="hits-head">${hits.length === 1 ? '1 person' : hits.length + ' personer'}${this.renderer.visible ? '' : ' – markerade i trädet'}</p>` : '';
     this.searchHits.innerHTML = head + (shown.map(({ id, found }) =>
       `<button data-go="${esc(id)}">${esc(tree.name(id))} <small>${esc(found || years(tree.person(id)))}</small></button>`).join('')
       || '<p class="hint" style="padding:10px 12px;margin:0">Ingen hittades</p>')
@@ -196,6 +248,12 @@ class App {
     this.renderer.setMatches(null);
   }
 
+  /** Öppnar eller stänger menyn i sidhuvudet. */
+  toggleMenu(open) {
+    this.menu.hidden = !open;
+    this.menuButton.setAttribute('aria-expanded', open);
+  }
+
   /* ---------- klick och tangenter ---------- */
 
   /**
@@ -203,16 +261,19 @@ class App {
    * data-go="id" för att gå till en person eller data-act="edit" för något i createActions.
    */
   handleClick(target) {
+    if (!target.closest('#menubtn')) this.toggleMenu(false);
     if (!target.closest('.srch')) this.searchHits.hidden = true;   // träffarna stängs, men markeringen ligger kvar
-    const button = target.closest('[data-go],[data-act],[data-add],[data-lab],[data-un],[data-sex],[data-tab],[data-pick],[data-ek]');
+    const button = target.closest('[data-go],[data-act],[data-add],[data-lab],[data-un],[data-sex],[data-tab],[data-pick],[data-ek],[data-view],[data-around]');
     if (!button) {
       const onBackground = target.closest('#cv') && !target.closest('.zoom,.empty');
       if (target === this.dialogs.overlay) this.dialogs.close();
       else if (onBackground && !this.renderer.dragged && this.selected) this.deselect();
       return;
     }
-    const { go, act, add, lab, un, sex, tab, pick, ek } = button.dataset;
+    const { go, act, add, lab, un, sex, tab, pick, ek, view, around } = button.dataset;
     if (go) this.goTo(go, button);
+    else if (view) this.setView(view);
+    else if (around) this.showAround(around);          // visa släkten kring en person
     else if (add) this.addDialog.open(add);            // lägg till en släkting av en viss typ
     else if (lab) this.dialogs.openLabel(lab);         // ändra namn på en koppling
     else if (un) this.confirmUnlink(un);               // ta bort en koppling
@@ -229,6 +290,7 @@ class App {
     return {
       // sidhuvudet och trädet
       new: () => dialogs.openPerson(),
+      menu: () => this.toggleMenu(this.menu.hidden),
       sample: () => this.addSampleFamily(),
       openfile: () => this.fileInput.click(),   // visar datorns ruta för att välja fil
       trees: () => this.treesDialog.open(),
@@ -245,7 +307,7 @@ class App {
       journeymap: ({ i }) => this.prepare?.openMap(+i),
       zin: () => renderer.setZoom(renderer.zoom * 1.2),
       zout: () => renderer.setZoom(renderer.zoom / 1.2),
-      all: () => renderer.fitAll(),
+      all: () => renderer.fitAll(this.focusPerson),
 
       // sidopanelen
       edit: () => dialogs.openPerson(this.selected),
@@ -304,10 +366,13 @@ class App {
     };
   }
 
-  /** Escape stänger det som ligger överst: dialogen, sökträffarna eller panelen. */
+  /** Escape stänger det som ligger överst: dialogen, menyn, sökträffarna eller panelen. */
   handleEscape() {
     if (this.dialogs.isOpen) this.dialogs.close();
-    else if (!this.searchHits.hidden) this.searchHits.hidden = true;
+    else if (!this.menu.hidden) {
+      this.toggleMenu(false);
+      this.menuButton.focus();
+    } else if (!this.searchHits.hidden) this.searchHits.hidden = true;
     else if (this.selected) this.deselect();
     else if (this.searchInput.value) this.clearSearch();
   }
@@ -423,6 +488,8 @@ class App {
     this.sharedJourney = null;   // sätts igen om trädet kommer från en länk till en resa
     this.undoAction = null;
     this.selected = null;
+    this.chosenView = null;
+    this.focus = null;
     this.fitted = false;
     this.clearSearch();
     this.dialogs.close();
@@ -591,9 +658,9 @@ class App {
     this.storage.saveAll(items);
     setTimeout(() => {
       this.select(selected, false);
-      this.renderer.fitAll();
+      this.renderer.fitAll(this.focusPerson);
     }, 50);
-    toast('Exempelsläkten Andersson är tillagd – den går att ta bort under Importera');
+    toast('Exempelsläkten Andersson är tillagd – den går att ta bort under Importera i menyn');
   }
 }
 

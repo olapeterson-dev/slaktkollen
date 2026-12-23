@@ -17,26 +17,33 @@
   <div class="hb">
     <button class="btn pri" data-act="new">+ Ny person</button>
     <button class="btn" data-act="journey">Skapa resa</button>
-    <button class="btn" data-act="trees">Mina träd</button>
-    <button class="btn" data-act="kin">Släktskap</button>
-    <button class="btn" data-act="exp">Exportera</button>
-    <button class="btn" data-act="imp">Importera</button>
+    <div class="menu">
+      <button class="btn" id="menubtn" data-act="menu" aria-expanded="false" aria-controls="menu">Meny</button>
+      <div id="menu" hidden>
+        <button data-act="trees">Mina träd</button>
+        <button data-act="kin">Släktskap</button>
+        <button data-act="exp">Exportera</button>
+        <button data-act="imp">Importera</button>
+      </div>
+    </div>
   </div>
 </header>
 
 <div id="notice" role="status" hidden></div>
 
 <main>
-  <div id="cv" aria-label="Släktträd">
-    <div class="zoom"><button data-act="help" aria-label="Hjälp" title="Hjälp">?</button><button data-act="zout" aria-label="Zooma ut">−</button><button data-act="zin" aria-label="Zooma in">+</button><button data-act="all" style="font-size:15px;width:auto;padding:0 12px">Visa allt</button></div>
-    <div id="stage"><div id="inner"><svg id="lines"></svg><div id="cards"></div></div></div>
-    <div id="empty" class="empty" hidden>
-      <div>
-        <svg width="150" height="110" viewBox="0 0 150 110" aria-hidden="true"><g fill="none" stroke="#1c2942" stroke-width="2"><path d="M75 40v18M35 58h80M35 58v14M115 58v14"/></g><g stroke="#1c2942" stroke-width="1.5"><rect x="50" y="10" width="50" height="30" fill="#f4f1e6" stroke="#a8261c" stroke-width="2"/><rect x="10" y="72" width="50" height="30" fill="#f4f1e6"/><rect x="90" y="72" width="50" height="30" fill="#f4f1e6"/></g></svg>
-        <h2>Börja ditt släktträd</h2>
-        <p>Lägg till dig själv eller någon i släkten. Sedan bygger du vidare med föräldrar, syskon, partner och barn – ett klick i taget.</p>
-        <div class="hb"><button class="btn pri" data-act="new">+ Lägg till första personen</button><button class="btn" data-act="openfile">Öppna sparad fil</button><button class="btn" data-act="sample">Visa ett exempel</button></div>
-        <input type="file" id="openfile" accept=".ged,.json,.txt" aria-label="Öppna sparad fil" hidden>
+  <div class="treecol">
+    <div class="zoom"><div id="views" class="views" role="group" aria-label="Vad som visas"></div><button data-act="help" aria-label="Hjälp" title="Hjälp">?</button><button data-act="zout" aria-label="Zooma ut">−</button><button data-act="zin" aria-label="Zooma in">+</button><button data-act="all" title="Zooma så att allt får plats">Passa in</button></div>
+    <div id="cv" aria-label="Släktträd">
+      <div id="stage"><div id="inner"><svg id="lines"></svg><div id="cards"></div></div></div>
+      <div id="empty" class="empty" hidden>
+        <div>
+          <svg width="150" height="110" viewBox="0 0 150 110" aria-hidden="true"><g fill="none" stroke="#1c2942" stroke-width="2"><path d="M75 40v18M35 58h80M35 58v14M115 58v14"/></g><g stroke="#1c2942" stroke-width="1.5"><rect x="50" y="10" width="50" height="30" fill="#f4f1e6" stroke="#a8261c" stroke-width="2"/><rect x="10" y="72" width="50" height="30" fill="#f4f1e6"/><rect x="90" y="72" width="50" height="30" fill="#f4f1e6"/></g></svg>
+          <h2>Börja ditt släktträd</h2>
+          <p>Lägg till dig själv eller någon i släkten. Sedan bygger du vidare med föräldrar, syskon, partner och barn – ett klick i taget.</p>
+          <div class="hb"><button class="btn pri" data-act="new">+ Lägg till första personen</button><button class="btn" data-act="openfile">Öppna sparad fil</button><button class="btn" data-act="sample">Visa ett exempel</button></div>
+          <input type="file" id="openfile" accept=".ged,.json,.txt" aria-label="Öppna sparad fil" hidden>
+        </div>
       </div>
     </div>
   </div>

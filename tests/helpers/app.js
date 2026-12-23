@@ -22,11 +22,11 @@ export function createApp(data) {
     toGed: () => toGedcom(tree),
     fromGed: fromGedcom,
     fromJSON,
-    draw(selected) {
+    draw(selected, visible = null) {
       const browser = fakeBrowser();
       Object.assign(globalThis, { document: browser.document, window: browser.window });
       const renderer = new Renderer(tree, kinship, layout);
-      renderer.update(selected);
+      renderer.update(selected, visible);
       return { lines: renderer.svg.innerHTML, cards: renderer.cards.innerHTML };
     },
   };

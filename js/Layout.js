@@ -14,7 +14,7 @@ import { buildFamilies, baseOrder, countCrossings, Orderer } from './LayoutOrder
 import { satisfy, reaches } from './LayoutSolver.js';
 
 // Alla mått är i pixlar vid 100 % zoom.
-export const CARD_WIDTH = 170;
+export const CARD_WIDTH = 190;
 export const CARD_HEIGHT = 86;
 export const COUPLE_GAP = 40;      // mellan två partner
 export const SIBLING_GAP = 32;     // mellan syskon
