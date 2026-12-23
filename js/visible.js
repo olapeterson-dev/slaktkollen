@@ -6,7 +6,7 @@ import { FamilyTree } from './FamilyTree.js';
 export const BIG_TREE = 60;          // fler personer än så: börja med de närmaste i stället för hela trädet
 const ANCESTOR_GENERATIONS = 4;      // så många generationer bakåt i vyn Förfäder
 
-export const VIEWS = { near: 'Närmaste släkten', ancestors: 'Förfäder', all: 'Hela trädet' };
+export const VIEWS = { near: 'Närmaste familjen', ancestors: 'Förfäder', all: 'Hela trädet' };
 
 const ids = relatives => relatives.map(x => x.id);
 
@@ -20,14 +20,28 @@ export function visiblePersons(tree, view, focus, opened = new Map()) {
   return null;
 }
 
-/** En öppnad flik: side är 'up' (alla förfäder) eller 'down' (barnen). */
+/** En öppnad flik: side är 'up' (alla förfäder), 'branch' (förfäderna, och syskonens och föräldrarnas syskons familjer) eller 'down' (barnen). */
 export const openKey = (side, id) => side + ' ' + id;
 
-/** De som en flik visar: alla förfäder uppåt, eller barnen med partner och personens egen partner neråt. */
+/** De som en flik visar, se openKey. Neråt är det barnen med partner och personens egen partner. */
 export function behindTab(tree, side, id) {
-  if (side === 'up') return [...tree.ancestors(id).keys()].filter(other => other !== id);
+  if (side !== 'down') {
+    const above = [...tree.ancestors(id).keys()].filter(other => other !== id);
+    if (side === 'up') return above;
+    const siblings = [id, ...ids(tree.parents(id))].flatMap(person => ids(tree.siblings(person)));
+    return [...new Set([...above, ...families(tree, siblings)])].filter(other => other !== id);
+  }
   const children = ids(tree.children(id));
   return [...children, ...[id, ...children].flatMap(other => ids(tree.partners(other)))];
+}
+
+/** Personerna och alla deras ättlingar, med partner och barnens andra förälder (som inte behöver vara partner). */
+function families(tree, persons) {
+  const blood = new Set(persons);
+  for (const id of blood) ids(tree.children(id)).forEach(child => blood.add(child));   // även de som läggs till på vägen
+  return [...blood, ...[...blood].flatMap(id => [
+    ...ids(tree.partners(id)), ...ids(tree.children(id)).flatMap(child => ids(tree.parents(child))),
+  ])];
 }
 
 /** Lägger till dem som de öppnade flikarna visar. En flik på ett kort som inte syns räknas inte. */
@@ -47,15 +61,9 @@ function withOpened(tree, visible, opened) {
   return visible;
 }
 
-/** Far- och morföräldrar, föräldrar, deras syskon, kusiner, syskon och syskonbarn, partner, barn och barnbarn. */
+/** Föräldrar, syskon och barn, med partner. Resten av släkten kommer fram med flikarna på korten. */
 function nearest(tree, focus) {
-  const parents = ids(tree.parents(focus)), siblings = ids(tree.siblings(focus));
-  const parentSiblings = parents.flatMap(id => ids(tree.siblings(id)));
-  const children = ids(tree.children(focus));
-  const blood = [
-    focus, ...parents, ...parents.flatMap(id => ids(tree.parents(id))), ...siblings, ...parentSiblings, ...children,
-    ...[...siblings, ...parentSiblings, ...children].flatMap(id => ids(tree.children(id))),
-  ];
+  const blood = [focus, ...ids(tree.parents(focus)), ...ids(tree.siblings(focus)), ...ids(tree.children(focus))];
   return new Set([...blood, ...blood.flatMap(id => ids(tree.partners(id)))]);
 }
 

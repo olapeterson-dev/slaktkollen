@@ -117,6 +117,7 @@ class App {
     this.tree.reindex();
     const count = Object.keys(this.tree.persons).length, { view, focusPerson } = this;
     const visible = count ? visiblePersons(this.tree, view, focusPerson, this.renderer.opened) : null;
+    this.renderer.nearFocus = view === 'near' && count ? focusPerson : null;
     this.renderer.update(this.selected, visible);
     this.panel.render(this.selected, this.storage.mode, view !== 'all' && this.selected !== focusPerson);
     this.renderViews(count, view, focusPerson);
@@ -180,7 +181,7 @@ class App {
     this.renderer.fitAll(id);
   }
 
-  /** Fliken på ett kort: visar alla förfäder (side 'up') eller barnen ('down'), eller döljer dem igen. */
+  /** Fliken på ett kort: visar släkten uppåt eller barnen, eller döljer dem igen. side står i openKey i visible.js. */
   toggleTab(side, id) {
     const { renderer } = this, { opened } = renderer, key = openKey(side, id);
     if (renderer.dragged) return;

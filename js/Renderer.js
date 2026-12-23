@@ -55,6 +55,7 @@ export class Renderer {
     this.dims = { W: 0, H: 0, gens: 0 };   // trädets mått, se Layout.compute
     this.selected = null;
     this.visible = null;   // id för dem som ritas, eller null när alla ritas, se visible.js
+    this.nearFocus = null;   // personen i mitten av vyn Närmaste familjen, annars null
     this.opened = new Map();   // öppnade flikar på korten (openKey i visible.js) och var kortet stod innan
     this.matches = null;   // träffarna från sökningen, se setMatches
     this.hovered = null;    // personen under muspekaren, som markeras tillfälligt i stället för den valda
@@ -95,6 +96,7 @@ export class Renderer {
     this.svg.setAttribute('height', H);
 
     const near = this.near(this.focus());
+    this.above = this.nearFocus ? this.tree.ancestors(this.nearFocus) : new Map();   // vägen till varje förfader
     this.svg.innerHTML = this.createDrawing(this.focus()).toSvg();
     this.cards.innerHTML = Object.keys(this.layout.pos).map(id => this.cardHtml(id, near)).join('');
   }
@@ -185,21 +187,32 @@ export class Renderer {
   }
 
   /**
-   * Flikar på kanten av kortet när personen har föräldrar som inte ritas, eller barn och inget av dem ritas.
-   * Ett tryck visar alla förfäder eller barnen, och då står det "Dölj" på fliken i stället.
+   * Flikar på kanten av kortet när personen har släkt uppåt eller barn som inte ritas.
+   * Ett tryck visar dem, och då står det "Dölj" på fliken i stället.
+   * I Närmaste familjen sitter fliken uppåt på mamma och pappa, en för varje sida av släkten, och inte på
+   * deras föräldrar. I Förfäder är det meningen att syskon saknas, så där räknas de inte som dolda.
    */
   moreHtml(id) {
     const { tree, visible } = this, { x, y } = this.layout.pos[id];
     if (!visible) return '';
-    const children = tree.children(id), anyChild = children.some(c => visible.has(c.id));
-    const tab = (relatives, side, sign, word, top) => {
+    const isHidden = other => !visible.has(other), children = tree.children(id).map(c => c.id);
+    const tab = (side, sign, word, top, count) => {
       const open = this.opened.has(openKey(side, id));
-      if (!open && !relatives.some(r => !visible.has(r.id))) return '';
-      const count = side === 'up' ? behindTab(tree, side, id).filter(other => !visible.has(other)).length : relatives.length;
+      if (!open && !count) return '';
       const text = open ? `Dölj ${word} till ${tree.name(id)}` : `Visa ${word} till ${tree.name(id)} (${count})`;
-      return `<button class="more ${side}" data-unfold="${side}" data-id="${esc(id)}" aria-expanded="${open}" style="left:${x + CARD_WIDTH / 2}px;top:${top}px" title="${esc(text)}" aria-label="${esc(text)}">${open ? 'Dölj' : `${sign} ${count}`}</button>`;
+      return `<button class="more ${side === 'down' ? 'down' : 'up'}" data-unfold="${side}" data-id="${esc(id)}" aria-expanded="${open}" style="left:${x + CARD_WIDTH / 2}px;top:${top}px" title="${esc(text)}" aria-label="${esc(text)}">${open ? 'Dölj' : `${sign} ${count}`}</button>`;
     };
-    return tab(tree.parents(id), 'up', '▲', 'alla förfäder', y) + tab(anyChild ? [] : children, 'down', '▼', 'barnen', y + CARD_HEIGHT);
+
+    const steps = (this.above.get(id)?.length || 0) - 1;   // 1 för mamma och pappa, 2 för deras föräldrar …
+    const side = this.nearFocus ? 'branch' : 'up';
+    const hasMore = steps === 1 || (steps < 1 && tree.parents(id).some(p => isHidden(p.id)));
+    const above = hasMore ? behindTab(tree, side, id).filter(isHidden).length : 0;
+
+    // Barn till ett par räknas bara på ett av korten, så att inte båda får en flik.
+    const hidden = children.filter(isHidden);
+    const mine = hidden.filter(child => tree.parents(child).find(p => !isHidden(p.id)).id === id);
+    const below = this.nearFocus || hidden.length === children.length ? mine.length : 0;
+    return tab(side, '▲', 'släkten uppåt', y, above) + tab('down', '▼', 'barnen', y + CARD_HEIGHT, below);
   }
 
   /* ---------- linjer ---------- */
@@ -344,22 +357,26 @@ export class Renderer {
   /** Var kortet är på ytan just nu, i pixlar från ytans övre vänstra hörn. */
   placeOf(id) {
     const { view, zoom } = this, box = this.layout.pos[id];
-    return { x: box.x * zoom - view.scrollLeft, y: box.y * zoom + this.topGap() - view.scrollTop };
+    return { x: box.x * zoom - view.scrollLeft, y: box.y * zoom + this.topGap() - view.scrollTop, zoom };
   }
 
   /**
    * Scrollar så att kortet hamnar på platsen place (från placeOf), så att det står stilla när trädet ändras.
    * Hela kortet ska synas, så en plats utanför kanten flyttas in.
-   * Med side flyttas det så långt upp eller ner att de som just har visats också syns, om det finns plats.
+   * Med side har en flik just öppnats: zooma ut så långt det går att läsa, och flytta kortet så att så många
+   * som möjligt av de nya syns. Utan side blir zoomen som den var i place.
    */
   keepPlace(id, place, side = null) {
+    this.zoom = side ? Math.min(place.zoom, READABLE_ZOOM) : place.zoom;
+    this.draw();
     const { view, zoom } = this, { pos } = this.layout, box = pos[id];
     const edge = 50, last = view.clientHeight - CARD_HEIGHT * zoom - edge;
     const rows = side ? behindTab(this.tree, side, id).filter(other => pos[other]).map(other => pos[other].y) : [];
-    let { y } = place;
-    if (side === 'up') y = Math.min(last, Math.max(y, (box.y - Math.min(box.y, ...rows)) * zoom + edge));
+    let { x, y } = place;
+    if (side && side !== 'down') x = (view.clientWidth - CARD_WIDTH * zoom) / 2;   // släkten uppåt breder ut sig åt båda håll
+    if (side && side !== 'down') y = Math.min(last, Math.max(y, (box.y - Math.min(box.y, ...rows)) * zoom + edge));
     if (side === 'down') y = Math.max(edge, Math.min(y, last - (Math.max(box.y, ...rows) - box.y) * zoom));
-    const x = Math.max(10, Math.min(place.x, view.clientWidth - CARD_WIDTH * zoom - 10));
+    x = Math.max(10, Math.min(x, view.clientWidth - CARD_WIDTH * zoom - 10));
     y = Math.max(edge / 2, Math.min(y, last));
     view.scrollTo({ left: box.x * zoom - x, top: box.y * zoom + this.topGap() - y });
   }
